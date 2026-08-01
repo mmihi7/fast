@@ -95,9 +95,64 @@ sudo systemctl start fast
 sudo systemctl enable fast
 ```
 
+## Installation (Windows)
+
+### Prerequisites
+- [NSSM](https://nssm.cc/download) (Non-Sucking Service Manager) — for running FAST as a Windows service
+- [Ollama for Windows](https://ollama.com/download/windows)
+- Administrator privileges for service installation and firewall rules
+
+### Install
+
+```powershell
+# Build the Windows binary
+make build-windows
+
+# Run the installer (as Administrator)
+.\install.ps1 -BinaryPath .\bin\fast-windows-amd64.exe -ConfigPath .\config.json
+```
+
+### Manual Install
+
+```cmd
+:: Copy binary
+mkdir "C:\Program Files\fast"
+copy bin\fast-windows-amd64.exe "C:\Program Files\fast\fast.exe"
+
+:: Create config and data directories
+mkdir C:\ProgramData\fast
+
+:: Copy config
+copy config.json C:\ProgramData\fast\config.json
+
+:: Install as a Windows service
+nssm install fast "C:\Program Files\fast\fast.exe" -config "C:\ProgramData\fast\config.json"
+nssm set fast AppDirectory "C:\Program Files\fast"
+nssm set fast AppStdout "C:\ProgramData\fast\stdout.log"
+nssm set fast AppStderr "C:\ProgramData\fast\stderr.log"
+nssm set fast Start SERVICE_AUTO_START
+nssm start fast
+
+:: Allow GUI port through firewall
+netsh advfirewall firewall add rule name="FAST GUI" dir=in action=allow protocol=TCP localport=3000
+```
+
+### Uninstall
+
+```cmd
+nssm stop fast
+nssm remove fast confirm
+rmdir /s "C:\Program Files\fast"
+rmdir /s C:\ProgramData\fast
+```
+
 ## Configuration
 
+### Linux
 Create `/etc/fast/config.json`:
+
+### Windows
+Create `C:\ProgramData\fast\config.json`:
 
 ```json
 {

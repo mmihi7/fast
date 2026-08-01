@@ -1,0 +1,97 @@
+# FAST Agent Windows Installer
+# Run as Administrator: .\install.ps1 -BinaryPath .\bin\fast-windows-amd64.exe -ConfigPath .\config.json
+
+param(
+    [string]$BinaryPath = ".\bin\fast-windows-amd64.exe",
+    [string]$ConfigPath = ".\config.json"
+)
+
+$ErrorActionPreference = "Stop"
+
+$InstallDir = "$env:ProgramFiles\fast"
+$DataDir = "$env:ProgramData\fast"
+$BinaryName = "fast.exe"
+
+Write-Host "=== FAST Agent Windows Installer ===" -ForegroundColor Cyan
+
+# Check for Administrator privileges
+$isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "Error: This script must be run as Administrator." -ForegroundColor Red
+    Write-Host "Right-click PowerShell and select 'Run as Administrator', then run this script again." -ForegroundColor Yellow
+    exit 1
+}
+
+# Validate binary exists
+if (-not (Test-Path $BinaryPath)) {
+    Write-Host "Error: Binary not found at $BinaryPath" -ForegroundColor Red
+    Write-Host "Build first: make build-windows" -ForegroundColor Yellow
+    exit 1
+}
+
+# Create directories
+Write-Host "Creating installation directories..." -ForegroundColor Gray
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+
+# Copy binary
+Write-Host "Installing binary to $InstallDir\$BinaryName..." -ForegroundColor Gray
+Copy-Item -Force $BinaryPath "$InstallDir\$BinaryName"
+
+# Copy config
+if (Test-Path $ConfigPath) {
+    Write-Host "Installing config to $DataDir\config.json..." -ForegroundColor Gray
+    Copy-Item -Force $ConfigPath "$DataDir\config.json"
+} else {
+    Write-Host "Warning: Config file not found at $ConfigPath. Skipping." -ForegroundColor Yellow
+}
+
+# Check for NSSM
+$nssm = Get-Command nssm -ErrorAction SilentlyContinue
+if (-not $nssm) {
+    Write-Host "Warning: NSSM not found in PATH." -ForegroundColor Yellow
+    Write-Host "Download NSSM from https://nssm.cc/download and add to PATH, or install the service manually." -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "Manual service install:" -ForegroundColor Gray
+    Write-Host "  nssm install fast `"$InstallDir\$BinaryName`" -config `"$DataDir\config.json`"" -ForegroundColor White
+    Write-Host "  nssm start fast" -ForegroundColor White
+} else {
+    # Stop and remove existing service if present
+    $existingService = Get-Service -Name "fast" -ErrorAction SilentlyContinue
+    if ($existingService) {
+        Write-Host "Stopping existing FAST service..." -ForegroundColor Gray
+        nssm stop fast 2>$null
+        nssm remove fast confirm 2>$null
+    }
+
+    # Install service
+    Write-Host "Installing FAST as a Windows service..." -ForegroundColor Gray
+    nssm install fast "$InstallDir\$BinaryName" -config "$DataDir\config.json"
+    nssm set fast AppDirectory "$InstallDir"
+    nssm set fast AppStdout "$DataDir\stdout.log"
+    nssm set fast AppStderr "$DataDir\stderr.log"
+    nssm set fast Start SERVICE_AUTO_START
+
+    Write-Host "Starting FAST service..." -ForegroundColor Gray
+    nssm start fast
+}
+
+# Firewall rule for Web GUI
+Write-Host "Adding firewall rule for FAST GUI (port 3000)..." -ForegroundColor Gray
+$existingRule = Get-NetFirewallRule -DisplayName "FAST GUI" -ErrorAction SilentlyContinue
+if (-not $existingRule) {
+    New-NetFirewallRule -DisplayName "FAST GUI" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow | Out-Null
+} else {
+    Write-Host "Firewall rule already exists." -ForegroundColor Gray
+}
+
+Write-Host ""
+Write-Host "FAST installed successfully." -ForegroundColor Green
+Write-Host "  Install dir : $InstallDir" -ForegroundColor White
+Write-Host "  Config dir  : $DataDir" -ForegroundColor White
+Write-Host "  GUI         : http://localhost:3000" -ForegroundColor White
+Write-Host ""
+Write-Host "Service management:" -ForegroundColor Gray
+Write-Host "  nssm status fast     # Check service status" -ForegroundColor White
+Write-Host "  nssm restart fast    # Restart service" -ForegroundColor White
+Write-Host "  nssm stop fast       # Stop service" -ForegroundColor White
