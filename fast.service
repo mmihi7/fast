@@ -1,0 +1,27 @@
+[Unit]
+Description=FAST Receipt Capture Agent
+After=network.target
+
+[Service]
+Type=simple
+User=fast
+Group=fast
+ExecStart=/usr/local/bin/fast -config /etc/fast/config.json
+Restart=always
+RestartSec=5
+MemoryMax=256M
+CPUQuota=50%
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fast
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fast
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

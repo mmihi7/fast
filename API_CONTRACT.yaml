@@ -1,0 +1,277 @@
+openapi: 3.0.3
+info:
+  title: tabeza-staff Printer Relay API
+  description: |
+    API endpoint that FAST agents deliver parsed receipt data to.
+    This is the printer/relay endpoint on the venue's tabeza-staff instance.
+
+    **Auth:** Venue-scoped Bearer token in the `Authorization` header.
+
+    **Idempotency:** jobId in metadata prevents duplicate processing
+    (unique constraint on bar_id + job_id in print_jobs table).
+  version: 1.0.0
+  contact:
+    name: Tabeza Engineering
+
+servers:
+  - url: https://tabeza.co.ke/api/printer/relay
+    description: Production
+
+paths:
+  /printer/relay:
+    post:
+      summary: Receive parsed receipt from FAST agent
+      description: |
+        FAST agents call this endpoint after locally parsing a receipt.
+        Receipts are stored in the print_jobs table and appear in the
+        venue's POS Alerts dashboard for staff to assign to customer tabs.
+
+        FAST never touches customers, loyalty, or tab matching.
+        All assignment happens in tabeza-staff.
+      operationId: receivePrintJob
+      tags:
+        - Receipts
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrintJobPayload'
+            examples:
+              fast-receipt:
+                summary: Receipt from FAST agent
+                value:
+                  barId: "438c80c1-fe11-4ac5-8a48-2fc45104ba31"
+                  driverId: "fast-box-nrb-001"
+                  timestamp: "2026-07-28T17:38:12Z"
+                  parsedData:
+                    items:
+                      - name: "Cappuccino"
+                        quantity: 1
+                        price: 250.00
+                        total: 250.00
+                      - name: "Samosa"
+                        quantity: 2
+                        price: 100.00
+                        total: 200.00
+                    subtotal: 450.00
+                    taxAmount: 72.00
+                    taxType: "VAT"
+                    taxPin: "P051234567X"
+                    levies: []
+                    total: 522.00
+                    receiptNumber: "RCPT-00142"
+                    date: "2026-07-28"
+                    currency: "KES"
+                    vendorName: "Tabeza Cafe"
+                    vendorAddress: "Moi Avenue"
+                    vendorPhone: "0700123456"
+                    vendorCity: "Nairobi"
+                    rawText: "TABEZA CAFE\nMoi Avenue, Nairobi\n..."
+                    confidence: "high"
+                  rawText: "TABEZA CAFE\nMoi Avenue, Nairobi\n..."
+                  printerName: "FAST Interceptor"
+                  documentName: "RCPT-00142"
+                  metadata:
+                    source: "fast"
+                    jobId: "abc123def456"
+                    parsing_confidence: "high"
+                    parsing_method: "regex"
+                    parser_confidence: 1.0
+                    device_id: "fast-box-nrb-001"
+      responses:
+        '200':
+          description: Print job accepted and stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrintJobResponse'
+        '400':
+          description: Invalid request (missing barId or invalid JSON)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid or missing API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Database error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Venue-scoped API key. Generate in the Tabeza dashboard under
+        Venue Settings → Integrations → API Keys.
+
+  schemas:
+    PrintJobPayload:
+      type: object
+      required:
+        - barId
+      properties:
+        barId:
+          type: string
+          format: uuid
+          description: Tabeza venue identifier
+        driverId:
+          type: string
+          description: Unique identifier for this FAST box
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp when FAST captured the receipt
+        parsedData:
+          type: object
+          description: Structured receipt data parsed by FAST locally
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ReceiptItem'
+            subtotal:
+              type: number
+              description: Sum of item totals before tax and levies
+            taxAmount:
+              type: number
+              description: KES monetary amount of tax charged
+            taxType:
+              type: string
+              description: Type of tax ("VAT", "CATERING_LEVY", etc.)
+            taxPin:
+              type: string
+              description: KRA PIN from fiscal receipt (alphanumeric, e.g. "P051234567X")
+            levies:
+              type: array
+              items:
+                $ref: '#/components/schemas/Levy'
+            total:
+              type: number
+              description: Final amount paid
+            receiptNumber:
+              type: string
+              description: POS receipt/invoice/bill number
+            date:
+              type: string
+              description: Date printed on receipt
+            currency:
+              type: string
+              description: ISO 4217 currency code (e.g. "KES")
+            vendorName:
+              type: string
+              description: Business name from receipt header
+            vendorAddress:
+              type: string
+              description: Street/building address
+            vendorPhone:
+              type: string
+              description: Phone number if printed on receipt
+            vendorCity:
+              type: string
+              description: City or town
+            rawText:
+              type: string
+              description: Full textified receipt for debugging
+            confidence:
+              type: string
+              enum: [high, medium, low]
+              description: Parser confidence level
+        rawText:
+          type: string
+          description: Full textified receipt for debugging / re-parse
+        printerName:
+          type: string
+          description: Identifier for the capture source
+        documentName:
+          type: string
+          description: Receipt number or document identifier
+        metadata:
+          type: object
+          properties:
+            source:
+              type: string
+              description: Source identifier ("fast", "send2me")
+            jobId:
+              type: string
+              description: Idempotency key (hash of barId + receipt content)
+            parsing_confidence:
+              type: string
+              enum: [high, medium, low]
+            parsing_method:
+              type: string
+              enum: [regex, ollama, manual]
+            parser_confidence:
+              type: number
+              minimum: 0
+              maximum: 1
+            device_id:
+              type: string
+
+    ReceiptItem:
+      type: object
+      required:
+        - name
+        - quantity
+        - price
+      properties:
+        name:
+          type: string
+          description: Item name as printed on receipt
+        quantity:
+          type: number
+          description: Quantity purchased
+        price:
+          type: number
+          description: Unit price
+        total:
+          type: number
+          description: Line total (quantity × price)
+
+    Levy:
+      type: object
+      required:
+        - name
+        - amount
+      properties:
+        name:
+          type: string
+          description: Levy name (e.g. "Service Charge", "Hotel Levy")
+        amount:
+          type: number
+          description: KES amount
+
+    PrintJobResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        jobId:
+          type: string
+          description: Supabase UUID of the created print job
+        duplicate:
+          type: boolean
+          description: True if receipt was already received (idempotency)
+        message:
+          type: string
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          type: string
+          description: Error message

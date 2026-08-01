@@ -1,0 +1,61 @@
+version: "3.8"
+
+services:
+  mock-printer:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: mock-printer
+    ports:
+      - "9102:9100"
+    networks:
+      - fast-net
+
+  mock-cloud:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: mock-cloud
+    ports:
+      - "8081:8081"
+    networks:
+      - fast-net
+
+  fast:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - mock-printer
+      - mock-cloud
+    volumes:
+      - ./test-config.json:/etc/fast/config.json:ro
+      - fast-data:/var/lib/fast
+    ports:
+      - "9101:9100"
+      - "8082:8080"
+      - "3000:3000"
+    networks:
+      - fast-net
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+
+  test-sender:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: test-sender
+    depends_on:
+      - fast
+    networks:
+      - fast-net
+    profiles:
+      - test
+
+networks:
+  fast-net:
+    driver: bridge
+
+volumes:
+  fast-data:

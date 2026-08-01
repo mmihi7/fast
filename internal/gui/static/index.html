@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FAST Receipt Viewer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0; line-height: 1.5;
+  }
+  .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 0; border-bottom: 1px solid #334155; margin-bottom: 24px;
+  }
+  header h1 { font-size: 24px; color: #38bdf8; }
+  header .status { font-size: 13px; color: #94a3b8; }
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px; margin-bottom: 24px;
+  }
+  .stat-card {
+    background: #1e293b; border-radius: 12px; padding: 16px;
+    border: 1px solid #334155;
+  }
+  .stat-card .label { font-size: 12px; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.5px; }
+  .stat-card .value { font-size: 28px; font-weight: 700; margin-top: 4px; }
+  .stat-card.pending .value { color: #fbbf24; }
+  .stat-card.synced .value { color: #4ade80; }
+  .stat-card.review .value { color: #f87171; }
+  .stat-card.total .value { color: #38bdf8; }
+  .toolbar {
+    display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
+  }
+  .toolbar button, .toolbar select {
+    background: #1e293b; border: 1px solid #475569; color: #e2e8f0;
+    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 14px;
+  }
+  .toolbar button:hover { background: #334155; }
+  .toolbar button.active { background: #0ea5e9; border-color: #0ea5e9; }
+  .toolbar input {
+    background: #1e293b; border: 1px solid #475569; color: #e2e8f0;
+    padding: 8px 12px; border-radius: 8px; font-size: 14px; min-width: 200px;
+  }
+  table {
+    width: 100%; border-collapse: collapse; background: #1e293b;
+    border-radius: 12px; overflow: hidden; border: 1px solid #334155;
+  }
+  th, td { padding: 12px 16px; text-align: left; font-size: 13px; }
+  th { background: #334155; color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
+  tr { border-bottom: 1px solid #334155; cursor: pointer; }
+  tr:hover { background: #253449; }
+  tr:last-child { border-bottom: none; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+  }
+  .badge-pending { background: #fbbf2420; color: #fbbf24; }
+  .badge-synced { background: #4ade8020; color: #4ade80; }
+  .badge-review { background: #f8717120; color: #f87171; }
+  .badge-failed { background: #ef444420; color: #ef4444; }
+  .confidence-high { color: #4ade80; }
+  .confidence-med { color: #fbbf24; }
+  .confidence-low { color: #f87171; }
+  .detail-panel {
+    position: fixed; top: 0; right: 0; width: 520px; max-width: 100%;
+    height: 100vh; background: #1e293b; border-left: 1px solid #334155;
+    transform: translateX(100%); transition: transform 0.3s ease;
+    z-index: 100; overflow-y: auto; padding: 24px;
+  }
+  .detail-panel.open { transform: translateX(0); }
+  .detail-panel h2 { font-size: 18px; margin-bottom: 16px; color: #38bdf8; }
+  .detail-panel .close-btn {
+    position: absolute; top: 16px; right: 16px;
+    background: none; border: none; color: #94a3b8; font-size: 24px; cursor: pointer;
+  }
+  .detail-section { margin-bottom: 20px; }
+  .detail-section h3 { font-size: 12px; text-transform: uppercase; color: #94a3b8; margin-bottom: 8px; }
+  .detail-section pre {
+    background: #0f172a; padding: 12px; border-radius: 8px;
+    overflow-x: auto; font-size: 12px; line-height: 1.4; border: 1px solid #334155;
+  }
+  .detail-section .raw-text {
+    white-space: pre-wrap; word-break: break-word;
+    font-family: "SF Mono", Monaco, monospace;
+  }
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+    z-index: 99; display: none;
+  }
+  .overlay.show { display: block; }
+  .empty-state {
+    text-align: center; padding: 60px 20px; color: #64748b;
+  }
+  .empty-state svg { width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.3; }
+  @media (max-width: 768px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .detail-panel { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>⚡ FAST Receipt Viewer</h1>
+      <div class="status" id="statusText">Loading...</div>
+    </div>
+    <div class="status" id="venueText"></div>
+  </header>
+  <div class="stats" id="statsRow">
+    <div class="stat-card total"><div class="label">Total</div><div class="value" id="statTotal">-</div></div>
+    <div class="stat-card pending"><div class="label">Pending</div><div class="value" id="statPending">-</div></div>
+    <div class="stat-card synced"><div class="label">Synced</div><div class="value" id="statSynced">-</div></div>
+    <div class="stat-card review"><div class="label">Review</div><div class="value" id="statReview">-</div></div>
+  </div>
+  <div class="toolbar">
+    <button class="active" data-filter="all" onclick="setFilter('all')">All</button>
+    <button data-filter="pending" onclick="setFilter('pending')">Pending</button>
+    <button data-filter="synced" onclick="setFilter('synced')">Synced</button>
+    <button data-filter="review" onclick="setFilter('review')">Review</button>
+    <button data-filter="failed" onclick="setFilter('failed')">Failed</button>
+    <input type="text" id="searchInput" placeholder="Search receipts..." oninput="renderTable()">
+    <button onclick="refreshData()" style="margin-left:auto;">↻ Refresh</button>
+  </div>
+  <table id="receiptTable">
+    <thead>
+      <tr><th>ID</th><th>Venue</th><th>Captured</th><th>Status</th><th>Confidence</th><th>Items</th><th>Total</th></tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+  <div class="empty-state" id="emptyState" style="display:none;">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12h.01M15 12h.01M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5M22 12c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2s10 4.477 10 10z"/></svg>
+    <p>No receipts found</p>
+  </div>
+</div>
+<div class="overlay" id="overlay" onclick="closeDetail()"></div>
+<div class="detail-panel" id="detailPanel">
+  <button class="close-btn" onclick="closeDetail()">&times;</button>
+  <h2>Receipt #<span id="detailId"></span></h2>
+  <div class="detail-section"><h3>Parsed Data</h3><pre id="detailParsed"></pre></div>
+  <div class="detail-section"><h3>Raw Text</h3><pre class="raw-text" id="detailRaw"></pre></div>
+  <div class="detail-section"><h3>Metadata</h3><pre id="detailMeta"></pre></div>
+</div>
+<script>
+let receipts = [];
+let currentFilter = 'all';
+let refreshInterval;
+
+async function fetchData() {
+  try {
+    const [statusRes, receiptsRes] = await Promise.all([
+      fetch('/api/status'),
+      fetch('/api/receipts')
+    ]);
+    const status = await statusRes.json();
+    const data = await receiptsRes.json();
+    receipts = data.receipts || [];
+    updateStats(status.queue_stats || {});
+    renderTable();
+    document.getElementById('statusText').textContent = 'Last updated: ' + new Date().toLocaleTimeString();
+    document.getElementById('venueText').textContent = status.config && status.config.venue_id || '';
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'Error: ' + e.message;
+  }
+}
+
+function updateStats(stats) {
+  var total = 0;
+  for (var k in stats) { total += stats[k]; }
+  document.getElementById('statTotal').textContent = total;
+  document.getElementById('statPending').textContent = stats.pending || 0;
+  document.getElementById('statSynced').textContent = stats.synced || 0;
+  document.getElementById('statReview').textContent = stats.review || 0;
+}
+
+function setFilter(filter) {
+  currentFilter = filter;
+  var buttons = document.querySelectorAll('.toolbar button[data-filter]');
+  for (var i = 0; i < buttons.length; i++) {
+    buttons[i].classList.toggle('active', buttons[i].dataset.filter === filter);
+  }
+  renderTable();
+}
+
+function renderTable() {
+  var search = document.getElementById('searchInput').value.toLowerCase();
+  var tbody = document.getElementById('tableBody');
+  var empty = document.getElementById('emptyState');
+  var table = document.getElementById('receiptTable');
+  var filtered = receipts;
+  if (currentFilter !== 'all') {
+    filtered = filtered.filter(function(r) { return r.sync_status === currentFilter; });
+  }
+  if (search) {
+    filtered = filtered.filter(function(r) {
+      return (r.raw_text && r.raw_text.toLowerCase().indexOf(search) !== -1) ||
+             String(r.id).indexOf(search) !== -1;
+    });
+  }
+  if (filtered.length === 0) {
+    table.style.display = 'none';
+    empty.style.display = 'block';
+    tbody.innerHTML = '';
+    return;
+  }
+  table.style.display = 'table';
+  empty.style.display = 'none';
+  tbody.innerHTML = filtered.map(function(r) {
+    var parsed = {};
+    try { parsed = JSON.parse(r.parsed_json && r.parsed_json.String || '{}'); } catch(e) {}
+    var items = parsed.items && parsed.items.length || 0;
+    var total = parsed.total ? parsed.total.toFixed(2) : '-';
+    var confClass = r.confidence >= 0.8 ? 'confidence-high' : r.confidence >= 0.5 ? 'confidence-med' : 'confidence-low';
+    var badgeClass = 'badge-' + r.sync_status;
+    var date = new Date(r.captured_at).toLocaleString();
+    return '<tr onclick="openDetail(' + r.id + ')">' +
+      '<td>#' + r.id + '</td>' +
+      '<td>' + r.venue_id + '</td>' +
+      '<td>' + date + '</td>' +
+      '<td><span class="badge ' + badgeClass + '">' + r.sync_status + '</span></td>' +
+      '<td class="' + confClass + '">' + (r.confidence * 100).toFixed(0) + '%</td>' +
+      '<td>' + items + '</td>' +
+      '<td>' + total + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+function openDetail(id) {
+  var r = receipts.find(function(x) { return x.id === id; });
+  if (!r) return;
+  document.getElementById('detailId').textContent = r.id;
+  document.getElementById('detailRaw').textContent = r.raw_text || '(empty)';
+  var parsed = {};
+  try { parsed = JSON.parse(r.parsed_json && r.parsed_json.String || '{}'); } catch(e) {}
+  document.getElementById('detailParsed').textContent = JSON.stringify(parsed, null, 2);
+  var meta = {
+    id: r.id, venue_id: r.venue_id, captured_at: r.captured_at,
+    sync_status: r.sync_status, confidence: r.confidence,
+    retry_count: r.retry_count, last_error: r.last_error && r.last_error.String || null
+  };
+  document.getElementById('detailMeta').textContent = JSON.stringify(meta, null, 2);
+  document.getElementById('detailPanel').classList.add('open');
+  document.getElementById('overlay').classList.add('show');
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('open');
+  document.getElementById('overlay').classList.remove('show');
+}
+
+function refreshData() { fetchData(); }
+
+fetchData();
+refreshInterval = setInterval(fetchData, 5000);
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closeDetail();
+  if (e.key === 'r' && e.ctrlKey) { e.preventDefault(); refreshData(); }
+});
+</script>
+</body>
+</html>

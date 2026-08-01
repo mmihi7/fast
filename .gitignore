@@ -1,0 +1,38 @@
+# Go build artifacts
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+vendor/
+
+# Compiled binaries (project-specific)
+fast
+fast-cups-backend
+mock-cloud
+bin/
+
+# SQLite databases
+*.db
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+*.local
+
+# Config (local overrides only)
+config.json
+test-config.json

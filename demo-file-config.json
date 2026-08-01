@@ -1,0 +1,12 @@
+{
+  "bar_id": "",
+  "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "192.168.1.100:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "ollama_endpoint": "http://localhost:11434",
+  "ollama_model": "qwen2.5:1.5b",
+  "db_path": "/var/lib/fast/fast.db"
+}

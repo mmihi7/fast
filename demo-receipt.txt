@@ -1,0 +1,14 @@
+TABEZA CAFE
+Nairobi, Kenya
+------------------------------
+1x Cappuccino              250.00
+2x Samosa                  200.00
+1x Mango Juice             180.00
+------------------------------
+Subtotal                   630.00
+VAT 16%                    100.80
+------------------------------
+TOTAL                      730.80
+Receipt #00142
+26/07/2026 14:32
+Thank you!
