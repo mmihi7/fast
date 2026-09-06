@@ -26,7 +26,7 @@ func TestParseAmount(t *testing.T) {
 }
 
 func TestTemplateGeneric(t *testing.T) {
-	p := New("", "")
+	p := New()
 	text := `TABEZA CAFE
 1x Cappuccino        250.00
 2x Samosa            200.00
@@ -48,7 +48,7 @@ TOTAL                522.00`
 }
 
 func TestTemplateSimple(t *testing.T) {
-	p := New("", "")
+	p := New()
 	text := `Item A       10.00
 Item B       20.00
 VAT          4.80
