@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/tabeza/fast/internal/cloud"
+	"github.com/tabeza/fast/internal/config"
+	"github.com/tabeza/fast/internal/format"
+	"github.com/tabeza/fast/internal/logger"
+	"github.com/tabeza/fast/internal/queue"
+	"github.com/tabeza/fast/internal/template"
+)
+
+const (
+	// reparseInterval is how often the agent retries receipts that were captured
+	// but never parsed. A venue's format usually gets learned within minutes.
+	reparseInterval = 5 * time.Minute
+
+	// reparseBatch bounds each cycle. Server-side parsing costs money, and the
+	// backlog is not urgent: those receipts already reached the venue marked
+	// "learning".
+	reparseBatch = 10
+)
+
+// reparseLoop drains the "learning" backlog.
+//
+// A receipt that could not be parsed is still delivered to Tabeza with
+// parsing_state=learning, so nothing is lost, but it is useless until a template
+// exists. This loop is what turns a later template (added by staff, promoted by
+// the shared library, or paid for with credits) into parsed receipts — without
+// the venue having to touch the agent.
+func reparseLoop(ctx context.Context, log *logger.Logger, cfg *config.Config, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store) {
+	// One pass at startup: a template may already exist for the backlog.
+	runReparse(ctx, log, cfg, q, cloudClient, tplStore)
+
+	ticker := time.NewTicker(reparseInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runReparse(ctx, log, cfg, q, cloudClient, tplStore)
+		}
+	}
+}
+
+func runReparse(ctx context.Context, log *logger.Logger, cfg *config.Config, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store) {
+	if q == nil {
+		return
+	}
+	pending, err := q.PendingReparse(ctx, reparseBatch)
+	if err != nil {
+		log.Warn("reparse: cannot read backlog", map[string]interface{}{"error": err.Error()})
+		return
+	}
+	if len(pending) == 0 {
+		return
+	}
+	log.Info("reparse: attempting backlog", map[string]interface{}{"count": len(pending)})
+
+	for _, r := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+
+		// A receipt whose textify failed has no usable text to re-parse. Do not
+		// burn attempts (or model credits) on it; it needs a human or a different
+		// capture point.
+		if strings.HasPrefix(r.RawText, "[RAW:") {
+			_ = q.BumpReparseAttempt(ctx, r.ID, "textify produced no text")
+			continue
+		}
+
+		// 1. Local engine first: free, and a newer binary may parse it now. Items
+		// are required; a total alone is not a resolution.
+		if rec, _ := format.Extract(r.RawText); len(rec.Items) > 0 {
+			body, _ := json.Marshal(rec)
+			if err := q.MarkParsed(ctx, r.ID, string(body), 1.0, "template"); err != nil {
+				log.Warn("reparse: mark parsed failed", map[string]interface{}{"id": r.ID, "error": err.Error()})
+				continue
+			}
+			log.Info("reparse: parsed locally", map[string]interface{}{"id": r.ID, "format_key": r.FormatKey})
+			markEnrolment(log, cfg, config.StateEnrolled, r.FormatKey, 0)
+			continue
+		}
+
+		// 2. A learned template. This is the path that makes a topped-up or
+		// newly-promoted format drain the backlog without any server call.
+		if tplStore != nil {
+			if compiled, ok := tplStore.Load(r.FormatKey); ok {
+				var raw []byte
+				if _, _, blob, _, rerr := q.RawFor(ctx, r.ID); rerr == nil && len(blob) > 0 {
+					if plain, gerr := gunzipBytes(blob); gerr == nil {
+						raw = plain
+					}
+				}
+				if rec, conf, ok := applyTemplate(compiled, cfg, raw, r.RawText); ok {
+					body, _ := json.Marshal(rec)
+					if err := q.MarkParsed(ctx, r.ID, string(body), conf, "template"); err != nil {
+						log.Warn("reparse: mark parsed failed", map[string]interface{}{"id": r.ID, "error": err.Error()})
+						continue
+					}
+					stampTemplateVersion(log, q, r.ID, compiled.T.Version)
+					log.Info("reparse: parsed with template", map[string]interface{}{
+						"id": r.ID, "format_key": r.FormatKey, "confidence": conf,
+					})
+					markEnrolment(log, cfg, config.StateEnrolled, r.FormatKey, compiled.T.Version)
+					continue
+				}
+			}
+		}
+
+		// 3. Server-side parse. Skipped when writing offline or standalone.
+		if cloudClient == nil {
+			continue
+		}
+		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, perr := cloudClient.Parse(pctx, r.RawText, r.FormatKey)
+		cancel()
+
+		if perr != nil || res == nil || (len(res.Items) == 0 && res.Total == 0) {
+			msg := "online parse returned nothing"
+			if perr != nil {
+				msg = perr.Error()
+			}
+			log.Warn("reparse: online parse failed", map[string]interface{}{
+				"id": r.ID, "format_key": r.FormatKey, "error": msg,
+			})
+			if err := q.BumpReparseAttempt(ctx, r.ID, msg); err != nil {
+				log.Warn("reparse: bump attempt failed", map[string]interface{}{"id": r.ID, "error": err.Error()})
+			}
+			continue
+		}
+
+		fr := format.Receipt{
+			Items:         itemsFromOnline(res.Items),
+			Subtotal:      res.Subtotal,
+			Total:         res.Total,
+			ReceiptNumber: res.ReceiptNumber,
+			Date:          res.Date,
+			Shape:         format.Detect(r.RawText),
+		}
+		body, _ := json.Marshal(fr)
+		conf := 0.9
+		if res.Source == "deterministic" {
+			conf = 1.0
+		}
+		if err := q.MarkParsed(ctx, r.ID, string(body), conf, "cloud"); err != nil {
+			log.Warn("reparse: mark parsed failed", map[string]interface{}{"id": r.ID, "error": err.Error()})
+			continue
+		}
+		log.Info("reparse: parsed online", map[string]interface{}{"id": r.ID, "format_key": r.FormatKey})
+		markEnrolment(log, cfg, config.StateEnrolled, r.FormatKey, 0)
+
+		// Feed the shared library so the next venue on this POS starts enrolled.
+		sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+		if serr := cloudClient.SubmitSample(sctx, r.FormatKey, fr.Shape, fr, r.RawText, "reparse"); serr != nil {
+			log.Warn("reparse: sample submit failed", map[string]interface{}{"error": serr.Error()})
+		}
+		scancel()
+	}
+}

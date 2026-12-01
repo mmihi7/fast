@@ -1,0 +1,31 @@
+# Fly.io config for the FAST relay.
+#
+# The relay is a stateful Go service (WebSockets + SQLite + background TTL), so
+# it cannot run on serverless platforms like Vercel. Fly.io gives a persistent
+# process, a volume, and automatic TLS + WebSocket support.
+#
+# Deploy:
+#   fly launch   (points at Dockerfile.relay + this config)
+#   fly volumes create relay_data --size 1
+#   fly deploy
+#
+# Before deploying, set the public URL you'll point at this app, e.g.:
+#   fly secrets set BASE_URL=https://relay.yourdomain.com
+
+app = "tabeza-fast-relay"
+
+[build]
+  dockerfile = "Dockerfile.relay"
+
+[env]
+  BASE_URL = "https://relay.yourdomain.com"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+[[mounts]]
+  source = "relay_data"
+  destination = "/data"

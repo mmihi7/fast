@@ -1,0 +1,11 @@
+{
+  "standalone": true,
+  "relay_endpoint": "http://relay:8080",
+  "venue_name": "Demo Bar & Grill",
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "mock-printer:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "db_path": "/var/lib/fast/fast.db"
+}

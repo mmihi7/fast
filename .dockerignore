@@ -1,0 +1,18 @@
+# Build context exclusions — keeps images small and avoids leaking local state.
+.git
+.gitignore
+bin/
+dist/
+*.db
+*.db-shm
+*.db-wal
+demo.db
+mock-cloud
+fast
+node_modules
+.DS_Store
+*.log
+compose.yaml
+docker-compose*.yml
+testdata/
+training/

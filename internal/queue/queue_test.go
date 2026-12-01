@@ -21,7 +21,7 @@ func TestQueue(t *testing.T) {
 	ctx := context.Background()
 
 	// Enqueue
-	id, err := q.Enqueue(ctx, "venue-1", "raw text", `{"total":10.00}`, 1.0)
+	id, err := q.Enqueue(ctx, "venue-1", "raw text", `{"total":10.00}`, 1.0, "v1-abc", false)
 	if err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}

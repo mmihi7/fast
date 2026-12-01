@@ -13,33 +13,40 @@ import (
 	"github.com/tabeza/fast/internal/config"
 	"github.com/tabeza/fast/internal/logger"
 	"github.com/tabeza/fast/internal/queue"
+	"github.com/tabeza/fast/internal/standalone"
 )
 
 //go:embed static/index.html
+//go:embed static/standalone.html
 var staticFS embed.FS
 
 // Server provides the web GUI and its API endpoints.
 type Server struct {
-	addr string
-	cfg  *config.Config
-	q    *queue.Queue
-	log  *logger.Logger
-	http *http.Server
+	addr       string
+	cfg        *config.Config
+	q          *queue.Queue
+	log        *logger.Logger
+	standalone *standalone.Manager
+	http       *http.Server
 }
 
-// New creates a GUI server.
-func New(addr string, cfg *config.Config, q *queue.Queue, log *logger.Logger) *Server {
+// New creates a GUI server. mgr is non-nil only in standalone mode.
+func New(addr string, cfg *config.Config, q *queue.Queue, log *logger.Logger, mgr *standalone.Manager) *Server {
 	s := &Server{
-		addr: addr,
-		cfg:  cfg,
-		q:    q,
-		log:  log,
+		addr:       addr,
+		cfg:        cfg,
+		q:          q,
+		log:        log,
+		standalone: mgr,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/receipts", s.handleReceipts)
 	mux.HandleFunc("/api/printer-check", s.handlePrinterCheck)
+	mux.HandleFunc("/standalone", s.handleStandalonePage)
+	mux.HandleFunc("/api/standalone/state", s.handleStandaloneState)
+	mux.HandleFunc("/api/standalone/send", s.handleStandaloneSend)
 
 	s.http = &http.Server{
 		Addr:         addr,
@@ -74,10 +81,20 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	learning, err := s.q.LearningCount(ctx)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	cfg := s.cfg.Get()
 	writeJSON(w, map[string]interface{}{
-		"queue_stats": stats,
+		"product":        "docket",
+		"queue_stats":    stats,
+		"learning_count": learning,
+		"enrolment":      cfg.Enrolment,
 		"config": map[string]string{
-			"bar_id": s.cfg.Get().BarID,
+			"bar_id": cfg.BarID,
 		},
 	})
 }
@@ -148,6 +165,62 @@ func (s *Server) handlePrinterCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, result)
+}
+
+func (s *Server) handleStandalonePage(w http.ResponseWriter, r *http.Request) {
+	if s.standalone == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := staticFS.ReadFile("static/standalone.html")
+	if err != nil {
+		http.Error(w, "standalone not found", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(data)
+}
+
+func (s *Server) handleStandaloneState(w http.ResponseWriter, r *http.Request) {
+	if s.standalone == nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, map[string]interface{}{
+		"slug":       s.standalone.Slug(),
+		"venue_name": s.standalone.VenueName(),
+		"join_url":   s.standalone.JoinURL(),
+		"qr_url":     s.standalone.QRURL(),
+		"devices":    s.standalone.Devices(),
+	})
+}
+
+func (s *Server) handleStandaloneSend(w http.ResponseWriter, r *http.Request) {
+	if s.standalone == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ReceiptID int64  `json:"receipt_id"`
+		DeviceID  string `json:"device_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if body.ReceiptID == 0 || body.DeviceID == "" {
+		http.Error(w, `{"error":"receipt_id and device_id required"}`, http.StatusBadRequest)
+		return
+	}
+	if err := s.standalone.SendReceipt(r.Context(), body.ReceiptID, body.DeviceID); err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "sent"})
 }
 
 // Start begins serving the GUI.

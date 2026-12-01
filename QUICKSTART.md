@@ -1,56 +1,39 @@
-# FAST — Quick Start Guide
+# Docket — Quick Start
 
 ## Prerequisites
 
-- Go 1.22+ installed
-- Ollama installed and running (mandatory)
-- (Optional) Docker & Docker Compose for containerized testing
+- Go 1.22+
+- Docker + Docker Compose (optional — only for the container shapes)
+- No model runtime, no Ollama, no model download
 
-## 1. Install Ollama
-
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen2.5:1.5b
-```
-
-Verify: `ollama run llama3.2 "Hello"`
-
-## 2. Clone and Build
+## 1. Build
 
 ```bash
-cd fast
-
-# Download dependencies
+cd fast          # repo name stays "fast"; the product is Docket
 go mod tidy
-
-# Build FAST + test tools
-make all
+make all         # builds bin/fast plus the test tools
 ```
 
-## 3. Run Unit Tests
+## 2. Unit tests
 
 ```bash
 go test ./...
 ```
 
-## 4. Local End-to-End Test (No Docker)
+## 3. Local end-to-end test (no Docker)
 
 ```bash
 ./test-local.sh
 ```
 
-This script will:
-1. Build everything
-2. Start a mock printer on `:9102`
-3. Start a mock cloud on `:8081`
-4. Start FAST on `:9101` (interceptor) + `:8082` (admin API) + `:3000` (GUI)
-5. Send a test receipt through the pipeline
-6. Show queue status, GUI receipts, and cloud receipts
-7. Clean up
+The script builds everything, starts a mock printer on `:9102`, a mock cloud on
+`:8081`, and the agent on `:9101` (capture) / `:8082` (admin) / `:3000` (GUI),
+sends a receipt through the pipeline, prints the queue and cloud state, then
+cleans up.
 
 **Open http://localhost:3000 to see the GUI.**
 
-## 5. Docker Test
+## 4. Docker test (dev profile)
 
 ```bash
 ./test-docker.sh
@@ -59,62 +42,39 @@ This script will:
 Or manually:
 
 ```bash
-# Start everything
-docker-compose up --build -d
-
-# Send a test receipt
-docker-compose run --rm test-sender fast:9100
-
-# Check status
+docker compose -f compose.yaml --profile dev up --build -d
+docker compose -f compose.yaml --profile dev run --rm sender docket:9100 thermal
+curl http://localhost:8082/readyz
 curl http://localhost:8082/status
-
-# View GUI
-open http://localhost:3000
-
-# View received receipts
 curl http://localhost:8081/receipts/list
-
-# View logs
-docker-compose logs -f fast
-
-# Stop
-docker-compose down
+docker compose -f compose.yaml --profile dev down
 ```
 
-## 6. Manual Testing
+## 5. Manual test
 
-### Start components individually:
-
-**Terminal 1 — Mock Printer:**
+**Terminal 1 — mock printer**
 ```bash
 ./bin/mock-printer :9102
 ```
 
-**Terminal 2 — Mock Cloud:**
+**Terminal 2 — mock cloud**
 ```bash
 ./bin/mock-cloud :8081
 ```
 
-**Terminal 3 — Ollama:**
+**Terminal 3 — Docket**
 ```bash
-ollama serve
-```
-
-**Terminal 4 — FAST Agent:**
-```bash
-# Create a test config
 cat > test-config.json <<'EOF'
 {
-  "venue_id": "manual-test",
+  "bar_id": "manual-test",
   "api_key": "test",
-  "cloud_endpoint": "http://localhost:8081",
+  "cloud_endpoint": "http://localhost:8081/api/printer/relay",
   "capture_mode": "tcp",
   "listen_addr": ":9101",
   "printer_addr": "localhost:9102",
   "printer_type": "thermal",
   "printer_code_page": "windows-1252",
-  "ollama_endpoint": "http://localhost:11434",
-  "ollama_model": "qwen2.5:1.5b",
+  "online_parse_enabled": false,
   "db_path": "test.db"
 }
 EOF
@@ -122,133 +82,120 @@ EOF
 ./bin/fast -config test-config.json -admin 127.0.0.1:8082 -gui 127.0.0.1:3000
 ```
 
-**Terminal 5 — Send Receipt:**
+**Terminal 4 — send a receipt**
 ```bash
-# Thermal mode (default)
-./bin/test-sender localhost:9101 thermal
-
-# Or inkjet mode
-./bin/test-sender localhost:9101 inkjet
+./bin/test-sender localhost:9101 thermal     # or: inkjet
 ```
 
-**Terminal 6 — Check Results:**
+**Terminal 5 — check results**
 ```bash
-# Queue status
 curl http://127.0.0.1:8082/status
-
-# GUI receipts
 curl http://127.0.0.1:3000/api/receipts
-
-# Open GUI in browser
-open http://127.0.0.1:3000
-
-# Cloud receipts
 curl http://localhost:8081/receipts/list
 ```
 
-## 7. Testing with USB / Epson Inkjet
+## 6. Enrol the venue's format
 
-### USB Mode
+Enrolment is the only "learning" step, and it runs at install:
 
 ```bash
-# Find your USB printer device
-ls /dev/usb/lp*
+# stop the agent first — both need the capture port
+./bin/fast enrol -config test-config.json -samples 5
+```
 
-# Update config:
-# "capture_mode": "usb"
-# "usb_device": "/dev/usb/lp0"
-# "printer_type": "inkjet"
-# "ollama_endpoint": "http://localhost:11434"
+Output tells you the format key and whether the venue is:
 
-# Run FAST
+- `enrolled` — there is a working parse path (local template or server-side)
+- `learning` — receipts are captured but unparsed; they still sync, marked
+  `learning`, and appear in Tabeza's unmatched receipts
+
+`GET /status` reports the same state plus `learning_count` and the formats seen.
+
+## 7. Testing capture modes
+
+### USB mode
+
+```bash
+ls /dev/usb/lp*          # find the printer device
+
+# config: "capture_mode": "usb", "usb_device": "/dev/usb/lp0", "printer_type": "inkjet"
 sudo ./bin/fast -config usb-config.json
 ```
 
-Note: USB mode may require root or `lp` group membership to access `/dev/usb/lp0`.
+USB may require root or `lp` group membership.
 
-### File Mode (Safest for Testing)
+### File mode (safest for testing)
 
 ```bash
-# Create config with file mode
 cat > file-config.json <<'EOF'
 {
-  "venue_id": "file-test",
-  "api_key": "test",
-  "cloud_endpoint": "http://localhost:8081",
+  "bar_id": "file-test",
   "capture_mode": "file",
   "file_path": "/tmp/test-receipt.bin",
   "printer_type": "inkjet",
-  "ollama_endpoint": "http://localhost:11434",
   "db_path": "file-test.db"
 }
 EOF
 
-# Start FAST
 ./bin/fast -config file-config.json -gui 127.0.0.1:3000
-
-# In another terminal, write test data to the file
-cat > /tmp/test-receipt.bin <<'EOF'
-TABEZA CAFE
-1x Cappuccino        250.00
-2x Samosa            200.00
-TOTAL                450.00
-EOF
-
-# FAST will detect the file change and process it
-# Check the GUI at http://localhost:3000
 ```
 
-## 8. Adding a New POS Template
+Then write a receipt to the file; the agent picks it up within two seconds.
 
-Edit `internal/parser/parser.go` and add to `buildTemplates()`:
+## 8. Adding a POS format
 
-```go
-{
-    Name:    "my-pos",
-    TotalRe: regexp.MustCompile(`(?i)GRAND TOTAL\s+KShs?\s*([0-9,]+\.[0-9]{2})`),
-    TaxRe:   regexp.MustCompile(`(?i)VAT\s+KShs?\s*([0-9,]+\.[0-9]{2})`),
-    ItemRe:  regexp.MustCompile(`(?m)^\s*(\d+)\s+x\s+(.+?)\s+KShs?\s*([0-9,]+\.[0-9]{2})`),
-},
-```
+Two options, in order of preference:
 
-Rebuild and test. If the regex matches, parsing is instant and confidence = 1.0.
+1. **Let the library learn it** — capture samples and run `fast enrol` against
+   a Tabeza that has online parsing enabled. The format is promoted to the
+   shared template library and every venue on that POS inherits it.
+2. **Add a template by hand** — edit `internal/format/extract.go` (item-line
+   regexes) and `internal/format/detect.go` (shape detection). Rebuild and run
+   `go test ./internal/format/`.
 
-## 9. Production Deployment
+Do not add a model. See `PARSING.md`.
 
-See `README.md` for systemd installation. Key steps:
+## 9. Production deployment
+
+### Venue (native)
 
 ```bash
-# Build for target architecture (e.g., Raspberry Pi)
 GOOS=linux GOARCH=arm64 make build-linux
-
-# Copy to device and install
 scp bin/fast-linux-arm64 pi@venue:/tmp/
 ssh pi@venue "sudo /tmp/install.sh /tmp/fast-linux-arm64"
-
-# Configure
 sudo nano /etc/fast/config.json
-
-# Start
-sudo systemctl start fast
-sudo systemctl enable fast
+sudo systemctl enable --now fast
 ```
+
+### Store gateway (container)
+
+```bash
+export DOCKET_BAR_ID=<store-venue-id>
+export DOCKET_DEVICE_ID=store-01
+export DOCKET_API_KEY=<venue-key>
+docker compose --profile gateway up -d
+```
+
+The gateway listens on `:9100` in capture-only mode (no `DOCKET_PRINTER_ADDR`),
+so many tills with their own printers share one container. It is distroless,
+non-root and read-only, with only `/data` writable. Health: `docket -healthcheck`.
 
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
-| `ollama_endpoint is mandatory` | Set `ollama_endpoint` in config. Ollama is required. |
-| `listen :9100: bind: address already in use` | Change `listen_addr` in config. |
-| `dial printer: connection refused` | Mock printer isn't running, or `printer_addr` is wrong. |
-| `permission denied on /dev/usb/lp0` | Add user to `lp` group: `sudo usermod -a -G lp $USER` |
-| Receipts not syncing | Check `cloud_endpoint` and `api_key`. Check mock cloud logs. |
-| Queue growing indefinitely | Sync worker may be failing. Check FAST logs. |
-| Parser returns low confidence | Add a regex template for your POS format. |
-| GUI not accessible | Check `-gui` flag. Default is `0.0.0.0:3000`. |
+| `listen :9100: bind: address already in use` | Change `listen_addr`, or stop the running agent before `enrol`. |
+| `dial printer: connection refused` | Printer address wrong, or mock printer isn't running. Set `printer_addr: ""` for capture-only. |
+| `permission denied on /dev/usb/lp0` | `sudo usermod -a -G lp $USER` |
+| Receipts not syncing | Check `cloud_endpoint` and `api_key`; check the mock cloud logs. |
+| `enrolment.state` is `learning` | No template for this format yet. Submit a sample from Tabeza or add a template. |
+| Queue growing indefinitely | Sync worker failing — check the agent logs and `/status`. |
+| GUI not accessible | Check the `-gui` flag (default `0.0.0.0:3000`). |
+| Container can't write its database | Named volume not in use, or bind mount owned by root. Use the compose volumes, or `chown 65532:65532` a bind mount. |
 
-## Next Steps
+## Next steps
 
-1. **Add POS regex templates** for your target venues (biggest accuracy/speed win)
-2. **Connect to your real cloud API** (update `syncer/uploadOne()` payload shape)
-3. **Test on target hardware** (Pi, mini PC) to validate resource usage
-4. **Test with your actual Epson inkjet** using USB or file mode
+1. **Enrol every POS format you sell into** — that is the accuracy win, not a model.
+2. **Connect the real cloud API** and verify `parsing_state` reaches Tabeza.
+3. **Test on target hardware** (Pi, mini PC, Windows till) for resource usage.
+4. **Wire the store-gateway pilot**: one store, several tills, aggregated baskets.

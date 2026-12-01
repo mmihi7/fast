@@ -8,10 +8,11 @@
 *.out
 vendor/
 
-# Compiled binaries (project-specific)
-fast
-fast-cups-backend
-mock-cloud
+# Compiled binaries (project-specific). Anchor to the repo root: a bare "fast"
+# also matches cmd/fast/, which silently ignores new source files there.
+/fast
+/fast-cups-backend
+/mock-cloud
 bin/
 
 # SQLite databases

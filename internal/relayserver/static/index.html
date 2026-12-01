@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>FAST Receipts</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0; line-height: 1.5;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 22px; color: #38bdf8; margin-bottom: 4px; }
+  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 20px; }
+  .card {
+    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
+    padding: 20px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; margin-bottom: 12px; }
+  input[type=text] {
+    width: 100%; background: #0f172a; border: 1px solid #475569; color: #e2e8f0;
+    padding: 12px 14px; border-radius: 10px; font-size: 16px; letter-spacing: 2px;
+    text-transform: lowercase; text-align: center;
+  }
+  button {
+    width: 100%; background: #0ea5e9; border: none; color: #fff;
+    padding: 13px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button.secondary { background: #334155; }
+  button.ghost { background: transparent; border: 1px solid #475569; color: #e2e8f0; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; }
+  .offer { border-left: 3px solid #fbbf24; }
+  .venue { font-size: 16px; font-weight: 600; }
+  .muted { color: #94a3b8; font-size: 12px; }
+  .item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #334155; font-size: 14px; }
+  .item .qty { color: #94a3b8; margin-right: 8px; }
+  .total-row { display: flex; justify-content: space-between; padding: 12px 0 0; font-weight: 700; font-size: 18px; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge-ok { background: #4ade8020; color: #4ade80; }
+  .badge-warn { background: #fbbf2420; color: #fbbf24; }
+  .badge-bad { background: #f8717120; color: #f87171; }
+  .hidden { display: none !important; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4ade80; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>FAST Receipts</h1>
+  <div class="sub">Receive receipts from a venue, no account needed.</div>
+
+  <!-- Connect -->
+  <div class="card hidden" id="connectCard">
+    <h2>Connect to a venue</h2>
+    <p class="muted" style="margin-bottom:12px;">Enter the venue code shown on the screen, or scan the venue QR.</p>
+    <input type="text" id="slugInput" placeholder="venue code" maxlength="12" autocapitalize="off" autocomplete="off">
+    <div style="height:12px;"></div>
+    <button id="connectBtn">Connect</button>
+  </div>
+
+  <!-- Connected -->
+  <div class="card hidden" id="connectedCard">
+    <h2><span class="dot"></span>Connected</h2>
+    <div class="venue" id="venueName">—</div>
+    <p class="muted" id="connectedHint">Waiting for a receipt…</p>
+  </div>
+
+  <!-- Offers -->
+  <div class="card hidden offer" id="offerCard">
+    <h2>New receipt</h2>
+    <div class="venue" id="offerVenue">—</div>
+    <div class="muted" style="margin:4px 0 12px;">You have a receipt waiting. Accept to receive it.</div>
+    <div class="row">
+      <button class="secondary" id="declineBtn">Decline</button>
+      <button id="acceptBtn">Accept</button>
+    </div>
+  </div>
+
+  <!-- Receipt detail -->
+  <div class="card hidden" id="detailCard">
+    <h2>Receipt</h2>
+    <div id="detailBody"></div>
+    <div style="height:12px;"></div>
+    <div class="row">
+      <button class="ghost" id="closeBtn">Close</button>
+      <button id="saveBtn">Save</button>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="card" id="historyCard">
+    <h2>Received receipts</h2>
+    <div id="historyList"><p class="muted">Nothing yet.</p></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var deviceId = localStorage.getItem('fast_device_id');
+  if (!deviceId) {
+    deviceId = 'dev-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    localStorage.setItem('fast_device_id', deviceId);
+  }
+  var name = localStorage.getItem('fast_device_name') || defaultName();
+  var history = JSON.parse(localStorage.getItem('fast_receipts') || '[]');
+
+  var ws = null;
+  var slug = null;
+  var pendingOffer = null;
+
+  var el = function (id) { return document.getElementById(id); };
+
+  // Derive slug from /s/{slug} URL path.
+  var pathMatch = location.pathname.match(/\/s\/([a-z0-9]+)/i);
+  if (pathMatch) {
+    slug = pathMatch[1];
+    connect();
+  } else {
+    el('connectCard').classList.remove('hidden');
+  }
+
+  function defaultName() {
+    var ua = navigator.userAgent || '';
+    if (/android/i.test(ua)) return 'Guest · Android';
+    if (/iphone|ipad/i.test(ua)) return 'Guest · iPhone';
+    return 'Guest';
+  }
+
+  function wsUrl() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + location.host + '/ws/device?slug=' + encodeURIComponent(slug) +
+      '&device_id=' + encodeURIComponent(deviceId) + '&name=' + encodeURIComponent(name);
+  }
+
+  el('connectBtn').addEventListener('click', function () {
+    slug = el('slugInput').value.trim().toLowerCase();
+    if (!slug) return;
+    connect();
+  });
+  el('slugInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') el('connectBtn').click();
+  });
+
+  function connect() {
+    fetch('/sessions/' + encodeURIComponent(slug))
+      .then(function (r) { return r.json(); })
+      .then(function (s) {
+        if (!s || !s.slug) throw new Error('not found');
+        el('connectCard').classList.add('hidden');
+        el('connectedCard').classList.remove('hidden');
+        el('venueName').textContent = s.venue_name || 'Venue';
+        openSocket();
+      })
+      .catch(function () {
+        el('connectCard').classList.remove('hidden');
+        el('slugInput').value = '';
+        el('slugInput').placeholder = 'invalid code, try again';
+      });
+  }
+
+  function openSocket() {
+    ws = new WebSocket(wsUrl());
+    ws.onmessage = function (e) {
+      var msg;
+      try { msg = JSON.parse(e.data); } catch (err) { return; }
+      if (msg.type === 'receipt_offer') {
+        pendingOffer = msg;
+        showOffer(msg.payload || {});
+      }
+    };
+    ws.onclose = function () {
+      if (slug) setTimeout(openSocket, 2000);
+    };
+  }
+
+  function showOffer(payload) {
+    el('offerCard').classList.remove('hidden');
+    el('offerVenue').textContent = payload.venue_name || el('venueName').textContent;
+  }
+
+  el('acceptBtn').addEventListener('click', function () {
+    if (!pendingOffer) return;
+    var id = pendingOffer.receipt_id;
+    fetch('/receipts/' + id + '/accept', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: deviceId })
+    }).then(function () {
+      var r = parsePayload(pendingOffer.payload || {});
+      r.receipt_id = id;
+      r.received_at = new Date().toISOString();
+      history.unshift(r);
+      localStorage.setItem('fast_receipts', JSON.stringify(history));
+      pendingOffer = null;
+      el('offerCard').classList.add('hidden');
+      renderHistory();
+      renderDetail(r);
+    });
+  });
+
+  el('declineBtn').addEventListener('click', function () {
+    if (!pendingOffer) return;
+    var id = pendingOffer.receipt_id;
+    fetch('/receipts/' + id + '/decline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: deviceId })
+    }).catch(function () {});
+    pendingOffer = null;
+    el('offerCard').classList.add('hidden');
+  });
+
+  function parsePayload(p) {
+    try {
+      if (typeof p === 'string') p = JSON.parse(p);
+    } catch (e) {}
+    return p || {};
+  }
+
+  function renderDetail(r) {
+    el('detailCard').classList.remove('hidden');
+    var items = (r.items || []).map(function (it) {
+      return '<div class="item"><span><span class="qty">' + (it.quantity || 1) + '×</span>' +
+        escapeHtml(it.name || 'Item') + '</span>' +
+        '<span>' + money(it.total != null ? it.total : (it.unit_price || 0)) + '</span></div>';
+    }).join('');
+    el('detailBody').innerHTML =
+      '<div class="venue">' + escapeHtml(r.venue_name || '') + '</div>' +
+      '<div class="muted" style="margin-bottom:8px;">' + escapeHtml(r.receipt_number || '') +
+      (r.date ? ' · ' + escapeHtml(r.date) : '') + '</div>' +
+      items +
+      '<div class="total-row"><span>Total</span><span>' + money(r.total || 0) + '</span></div>';
+  }
+
+  function renderHistory() {
+    if (history.length === 0) {
+      el('historyList').innerHTML = '<p class="muted">Nothing yet.</p>';
+      return;
+    }
+    el('historyList').innerHTML = history.map(function (r, i) {
+      return '<div class="item" style="cursor:pointer;" onclick="window.__view(' + i + ')">' +
+        '<span>' + escapeHtml(r.venue_name || 'Receipt') + ' · ' + escapeHtml(r.receipt_number || '') + '</span>' +
+        '<span>' + money(r.total || 0) + '</span></div>';
+    }).join('');
+  }
+
+  window.__view = function (i) { renderDetail(history[i]); };
+
+  el('closeBtn').addEventListener('click', function () { el('detailCard').classList.add('hidden'); });
+
+  el('saveBtn').addEventListener('click', function () {
+    if (!history.length) return;
+    var r = history[0];
+    var text = 'Receipt ' + (r.receipt_number || '') + '\n' + (r.venue_name || '') + '\n\n' +
+      (r.items || []).map(function (it) {
+        return (it.quantity || 1) + 'x ' + it.name + '  ' + money(it.total != null ? it.total : (it.unit_price || 0));
+      }).join('\n') +
+      '\n\nTotal: ' + money(r.total || 0) + '\nDate: ' + (r.date || '');
+    var blob = new Blob([text], { type: 'text/plain' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (r.receipt_number || 'receipt') + '.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  function money(n) {
+    n = Number(n) || 0;
+    return 'KSh ' + n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  renderHistory();
+})();
+</script>
+</body>
+</html>

@@ -105,11 +105,12 @@
 <div class="container">
   <header>
     <div>
-      <h1>⚡ FAST Receipt Viewer</h1>
+      <h1>⚡ Docket Receipt Viewer</h1>
       <div class="status" id="statusText">Loading...</div>
     </div>
     <div class="status" id="venueText"></div>
   </header>
+  <div id="enrolBanner" style="display:none; padding:10px 14px; border-radius:8px; margin-bottom:16px; font-size:13px;"></div>
   <div class="stats" id="statsRow">
     <div class="stat-card total"><div class="label">Total</div><div class="value" id="statTotal">-</div></div>
     <div class="stat-card pending"><div class="label">Pending</div><div class="value" id="statPending">-</div></div>
@@ -159,6 +160,7 @@ async function fetchData() {
     const data = await receiptsRes.json();
     receipts = data.receipts || [];
     updateStats(status.queue_stats || {});
+    renderEnrolment(status);
     renderTable();
     document.getElementById('statusText').textContent = 'Last updated: ' + new Date().toLocaleTimeString();
     document.getElementById('venueText').textContent = status.config && status.config.venue_id || '';
@@ -174,6 +176,34 @@ function updateStats(stats) {
   document.getElementById('statPending').textContent = stats.pending || 0;
   document.getElementById('statSynced').textContent = stats.synced || 0;
   document.getElementById('statReview').textContent = stats.review || 0;
+}
+
+// The learning state must be visible to whoever is standing at the till: a
+// receipt that did not parse is still synced and still needs a template.
+function renderEnrolment(status) {
+  var el = document.getElementById('enrolBanner');
+  if (!el) return;
+  var e = status.enrolment || {};
+  var waiting = status.learning_count || 0;
+
+  function show(text, bg, border, color) {
+    el.style.display = 'block';
+    el.style.background = bg;
+    el.style.border = '1px solid ' + border;
+    el.style.color = color;
+    el.textContent = text;
+  }
+
+  if (waiting > 0) {
+    show('Learning this POS format — ' + waiting +
+         ' receipt(s) captured and waiting for a template. They still sync; review them in Tabeza.',
+         '#fbbf2415', '#fbbf2440', '#fbbf24');
+  } else if (e.state === 'enrolled') {
+    el.style.display = 'none';
+  } else {
+    show('No receipts captured yet. Run "fast enrol" to learn this venue\u2019s format.',
+         '#60a5fa15', '#60a5fa40', '#93c5fd');
+  }
 }
 
 function setFilter(filter) {

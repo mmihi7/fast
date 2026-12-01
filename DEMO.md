@@ -1,4 +1,4 @@
-# FAST — Demo with Real Epson Inkjet Printer
+# Docket — Demo with Real Epson Inkjet Printer
 
 ## Quick Demo (File Mode — 2 minutes)
 
@@ -10,7 +10,7 @@ cd ~/Documents/Tabeza-Local/faster
 # Start mock cloud
 ./bin/mock-cloud :8081 &
 
-# Start FAST in FILE mode
+# Start Docket in FILE mode
 ./bin/fast -config demo-file-config.json -admin 127.0.0.1:8082 -gui 0.0.0.0:3000 &
 ```
 
@@ -22,7 +22,7 @@ cd ~/Documents/Tabeza-Local/faster
 
 You get:
 - A physical print from your Epson
-- The receipt captured in FAST GUI at http://localhost:3000
+- The receipt captured in the Docket GUI at http://localhost:3000
 
 ### 3. View on your phone
 
@@ -41,7 +41,7 @@ On your phone (same WiFi): `http://192.168.1.45:3000`
 ./print-demo.sh
     |
     ├──> Copies receipt to /tmp/fast-receipt.bin
-    |    └──> FAST (file mode) detects → parses → queues → syncs
+    |    └──> Docket (file mode) detects → parses → queues → syncs
     |        └──> GUI at http://localhost:3000
     |
     └──> Calls `lp` → CUPS → Epson inkjet → paper
@@ -51,7 +51,7 @@ On your phone (same WiFi): `http://192.168.1.45:3000`
 
 ## Production: CUPS Backend
 
-For real venues, install the CUPS backend so FAST captures automatically:
+For real venues, install the CUPS backend so Docket captures automatically:
 
 ```bash
 sudo cp fast-cups-backend /usr/lib/cups/backend/fast-capture

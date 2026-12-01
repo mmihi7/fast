@@ -1,5 +1,5 @@
 #!/bin/bash
-# print-demo.sh — Print a demo receipt to both FAST and your real printer
+# print-demo.sh — Print a demo receipt to both Docket and your real printer
 
 set -e
 
@@ -13,13 +13,13 @@ if [ ! -f "$RECEIPT_FILE" ]; then
     exit 1
 fi
 
-echo "=== FAST Demo Print ==="
+echo "=== Docket Demo Print ==="
 echo "Receipt: $RECEIPT_FILE"
-echo "FAST file: $FAST_FILE"
+echo "Receipt file: $FAST_FILE"
 
-echo "[1/2] Sending receipt to FAST..."
+echo "[1/2] Sending receipt to Docket..."
 cp "$RECEIPT_FILE" "$FAST_FILE"
-echo "Done. FAST will detect the file change and process it."
+echo "Done. Docket will detect the file change and process it."
 
 echo ""
 echo "[2/2] Printing to physical printer..."
@@ -37,4 +37,4 @@ else
 fi
 
 echo ""
-echo "Check the FAST GUI at http://localhost:3000"
+echo "Check the Docket GUI at http://localhost:3000"

@@ -1,0 +1,35 @@
+========================================
+              POPOS
+        BAR & RESTAURANT
+        KAKAMEGA, KENYA
+========================================
+KRA PIN: P051234567X
+RECEIPT NO:  P-260721-0318
+DATE:        21 JUL 2026
+TIME:        19:32
+CASHIER:     ANNE
+GUEST:       WALK-IN
+========================================
+DESCRIPTION                 QTY     KSH
+----------------------------------------
+Dawa Cocktail                2    1,200
+Tusker Lager                 3    1,050
+Grilled Chicken               1      900
+Ugali                          1      150
+Kachumbari                     1      100
+Chips                          2      600
+----------------------------------------
+TOTAL                               4,000
+========================================
+PAYMENT: CASH
+AMOUNT RECEIVED: KSh 4,000
+CHANGE: KSh 0
+
+VAT/TAX INCLUDED IN DISPLAYED PRICES
+
+Thank you for spending your evening with us.
+Visit again.
+
+----------------------------------------
+             FAST Receipt to Phone
+----------------------------------------

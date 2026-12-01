@@ -1,39 +1,38 @@
 #!/bin/bash
 set -e
 
-echo "=== FAST Docker Test Harness ==="
+COMPOSE="docker compose -f compose.yaml --profile dev"
+
+echo "=== Docket Docker Test Harness (dev profile) ==="
 echo ""
 
-# Build and start services
 echo "[1/4] Building and starting services..."
-docker-compose up --build -d
+$COMPOSE up --build -d
 
-# Wait for services
 echo "[2/4] Waiting for services to start..."
-sleep 5
+sleep 6
 
-# Send test receipt
 echo "[3/4] Sending test receipt..."
-docker-compose run --rm test-sender fast:9100
+$COMPOSE run --rm sender docket:9100 thermal
 
-# Wait for sync
 echo ""
 echo "Waiting 5 seconds for sync..."
 sleep 5
 
-# Check results
 echo "[4/4] Checking results..."
 echo ""
-echo "FAST status:"
+echo "Docket readiness:"
+curl -s http://localhost:8082/readyz || true
+echo ""
+echo "Docket status:"
 curl -s http://localhost:8082/status | python3 -m json.tool 2>/dev/null || curl -s http://localhost:8082/status
 echo ""
 echo "Cloud receipts:"
 curl -s http://localhost:8081/receipts/list | python3 -m json.tool 2>/dev/null || curl -s http://localhost:8081/receipts/list
 echo ""
 
-# Show logs
-echo "FAST logs:"
-docker-compose logs --tail=20 fast
+echo "Docket logs:"
+$COMPOSE logs --tail=20 docket
 
 echo ""
-echo "To stop: docker-compose down"
+echo "To stop: $COMPOSE down"

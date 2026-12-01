@@ -34,15 +34,18 @@ func (f *FileInterceptor) Start() error {
 func (f *FileInterceptor) watchLoop() {
 	defer f.wg.Done()
 
-	// If file exists at start, process it once
+	// If the file already holds a receipt, process it once — and remember its
+	// size, otherwise the ticker below re-processes the same bytes 2s later and
+	// every capture is queued twice.
+	var lastSize int64
 	if info, err := os.Stat(f.path); err == nil && info.Size() > 0 {
 		f.processFile()
+		lastSize = info.Size()
 	}
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
-	var lastSize int64
 	for {
 		select {
 		case <-f.stopCh:
@@ -51,6 +54,10 @@ func (f *FileInterceptor) watchLoop() {
 			info, err := os.Stat(f.path)
 			if err != nil {
 				continue
+			}
+			// A truncated or replaced file starts a new receipt stream.
+			if info.Size() < lastSize {
+				lastSize = 0
 			}
 			if info.Size() > lastSize {
 				f.processFile()

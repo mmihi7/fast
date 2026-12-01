@@ -1,0 +1,39 @@
+           CAPTAIN'S ORDER
+        MIHI LOUNGE & GRILL
+--------------------------------
+Table No: 21
+Captain: Popos
+Date: 19-Feb-2026
+Time: 11:10 PM
+--------------------------------
+
+QTY   ITEM
+--------------------------------
+6     Tusker Lager 500ml Kes 250, Kes 1500
+4     Guinness Stout Kes 300, Kes 1200
+3     Smirnoff Vodka 250ml Kes 450, Kes 1350
+5     White Cap Lager Kes 230, Kes 1150
+2     Tusker Cider Kes 260, Kes 520
+2     Johnnie Walker Red Shot Kes 300, Kes 600
+1     Nyama Choma (Goat) 1kg Kes 780
+1     Nyama Choma (Beef) 1kg Kes 720
+2     Chicken Wings Kes 420, Kes 840
+1     Pork Ribs Kes 650
+3     Chips Masala Kes 350, Kes 1050
+2     Chips Plain Kes 250, Kes 500
+4     Ugali Kes 80, Kes 320
+2     Kachumbari Kes 100, Kes 200
+1     Tilapia Fry Kes 650
+2     Sausages Kes 120, Kes 240
+3     Soda 500ml Kes 80, Kes 240
+2     Mineral Water 500ml Kes 70, Kes 140
+--------------------------------
+
+Total: Kes 12000
+
+--------------------------------
+Order Type: DINE-IN
+--------------------------------
+
+Signature (Captain): ___________
+--------------------------------

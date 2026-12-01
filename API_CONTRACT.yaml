@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: tabeza-staff Printer Relay API
   description: |
-    API endpoint that FAST agents deliver parsed receipt data to.
+    API endpoint that Docket agents deliver parsed receipt data to.
     This is the printer/relay endpoint on the venue's tabeza-staff instance.
 
     **Auth:** Venue-scoped Bearer token in the `Authorization` header.
@@ -20,13 +20,13 @@ servers:
 paths:
   /printer/relay:
     post:
-      summary: Receive parsed receipt from FAST agent
+      summary: Receive parsed receipt from a Docket agent
       description: |
-        FAST agents call this endpoint after locally parsing a receipt.
+        Docket agents call this endpoint after locally parsing a receipt.
         Receipts are stored in the print_jobs table and appear in the
         venue's POS Alerts dashboard for staff to assign to customer tabs.
 
-        FAST never touches customers, loyalty, or tab matching.
+        Docket never touches customers, loyalty, or tab matching.
         All assignment happens in tabeza-staff.
       operationId: receivePrintJob
       tags:
@@ -41,7 +41,7 @@ paths:
               $ref: '#/components/schemas/PrintJobPayload'
             examples:
               fast-receipt:
-                summary: Receipt from FAST agent
+                summary: Receipt from a Docket agent
                 value:
                   barId: "438c80c1-fe11-4ac5-8a48-2fc45104ba31"
                   driverId: "fast-box-nrb-001"
@@ -72,13 +72,14 @@ paths:
                     rawText: "TABEZA CAFE\nMoi Avenue, Nairobi\n..."
                     confidence: "high"
                   rawText: "TABEZA CAFE\nMoi Avenue, Nairobi\n..."
-                  printerName: "FAST Interceptor"
+                  printerName: "Docket Interceptor"
                   documentName: "RCPT-00142"
                   metadata:
                     source: "fast"
                     jobId: "abc123def456"
                     parsing_confidence: "high"
-                    parsing_method: "regex"
+                    parsing_method: "template"
+                    parsing_state: "parsed"
                     parser_confidence: 1.0
                     device_id: "fast-box-nrb-001"
       responses:
@@ -107,6 +108,134 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /printer/parse:
+    post:
+      summary: Online receipt parsing (subscription-gated)
+      description: |
+        Docket sends textified receipt text for formats it cannot parse locally.
+        Tabeza returns structured fields and records the call in
+        receipt_parse_usage for metering. Requires the venue to have online
+        receipt parsing enabled.
+      operationId: parseReceiptOnline
+      tags:
+        - Receipts
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [barId, rawText]
+              properties:
+                barId:
+                  type: string
+                  format: uuid
+                rawText:
+                  type: string
+                formatKey:
+                  type: string
+      responses:
+        '200':
+          description: Structured receipt fields
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  items: { type: array, items: { $ref: '#/components/schemas/ReceiptItem' } }
+                  subtotal: { type: number }
+                  total: { type: number }
+                  receiptNumber: { type: string }
+                  date: { type: string }
+                  formatKey: { type: string }
+                  source: { type: string, enum: [deterministic, llm, none] }
+        '401':
+          description: Invalid or missing API key
+        '403':
+          description: Online parsing not enabled for this venue
+
+  /printer/templates/lookup:
+    get:
+      summary: Look up a promoted receipt-format template
+      description: |
+        Returns the promoted descriptor for a format key, or null when unknown.
+        Lets a new venue on a known POS format parse locally with zero online calls.
+      operationId: lookupReceiptTemplate
+      tags:
+        - Receipts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: formatKey
+          in: query
+          required: true
+          schema: { type: string }
+        - name: barId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Promoted template or null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  template:
+                    type: object
+                    properties:
+                      format_key: { type: string }
+                      descriptor: { type: object }
+                      status: { type: string }
+                      sample_count: { type: integer }
+                      version: { type: integer }
+        '401':
+          description: Invalid or missing API key
+
+  /printer/templates/submit:
+    post:
+      summary: Submit a validated format sample
+      description: |
+        Docket uploads a validated extraction as a sample. Enough distinct samples
+        promote the format so other venues on the same POS parse it locally.
+      operationId: submitReceiptTemplateSample
+      tags:
+        - Receipts
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [barId, formatKey, rawText]
+              properties:
+                barId: { type: string, format: uuid }
+                formatKey: { type: string }
+                descriptor: { type: object }
+                extracted: { type: object }
+                rawText: { type: string }
+                source: { type: string, enum: [online, enrol, manual] }
+      responses:
+        '200':
+          description: Sample stored and promotion state returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  sampleHash: { type: string }
+                  promotion: { type: object }
+        '401':
+          description: Invalid or missing API key
+
 components:
   securitySchemes:
     BearerAuth:
@@ -128,14 +257,14 @@ components:
           description: Tabeza venue identifier
         driverId:
           type: string
-          description: Unique identifier for this FAST box
+          description: Unique identifier for this Docket agent
         timestamp:
           type: string
           format: date-time
-          description: ISO 8601 timestamp when FAST captured the receipt
+          description: ISO 8601 timestamp when Docket captured the receipt
         parsedData:
           type: object
-          description: Structured receipt data parsed by FAST locally
+          description: Structured receipt data parsed locally by Docket
           properties:
             items:
               type: array
@@ -188,6 +317,13 @@ components:
               type: string
               enum: [high, medium, low]
               description: Parser confidence level
+            parsingState:
+              type: string
+              enum: [parsed, learning]
+              description: >-
+                "learning" means the receipt was captured but no template parses
+                it yet; it is queued, visible to staff, and re-parsed later. It
+                is not an error.
         rawText:
           type: string
           description: Full textified receipt for debugging / re-parse
@@ -202,7 +338,14 @@ components:
           properties:
             source:
               type: string
-              description: Source identifier ("fast", "send2me")
+              description: >-
+                Source identifier. "fast" remains the wire value for
+                compatibility with existing rows and installed relays; "send2me"
+                is historical. The product is Docket and "docket" is accepted as
+                an alias.
+            product:
+              type: string
+              description: Product name ("docket") for new captures
             jobId:
               type: string
               description: Idempotency key (hash of barId + receipt content)
@@ -211,7 +354,14 @@ components:
               enum: [high, medium, low]
             parsing_method:
               type: string
-              enum: [regex, ollama, manual]
+              enum: [template, cloud, heuristic, manual]
+              description: >-
+                template = built-in or learned template, cloud = Tabeza online
+                parse, heuristic = total found but no line items, manual =
+                captured but unparsed
+            parsing_state:
+              type: string
+              enum: [parsed, learning]
             parser_confidence:
               type: number
               minimum: 0

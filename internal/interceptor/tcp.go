@@ -14,6 +14,10 @@ import (
 type Handler func(data []byte)
 
 // TCPInterceptor tees TCP streams from POS to printer.
+//
+// An empty printerAddr selects capture-only mode: bytes are recorded and handed
+// to the handler, nothing is forwarded. That is the store-gateway shape, where
+// one process listens for many tills and each till prints to its own printer.
 type TCPInterceptor struct {
 	listenAddr  string
 	printerAddr string
@@ -68,6 +72,18 @@ func (i *TCPInterceptor) handleConn(posConn net.Conn) {
 	defer i.wg.Done()
 	defer posConn.Close()
 
+	// Capture-only mode (store gateway): an empty printer address means the till
+	// sends a copy of the job and nothing is forwarded. This is how one container
+	// serves many tills in a supermarket, where each till keeps its own printer.
+	if i.printerAddr == "" {
+		var captured bytes.Buffer
+		io.Copy(&captured, posConn)
+		if i.handler != nil && captured.Len() > 0 {
+			i.handler(captured.Bytes())
+		}
+		return
+	}
+
 	printerConn, err := net.DialTimeout("tcp", i.printerAddr, 5*time.Second)
 	if err != nil {
 		io.Copy(io.Discard, posConn)
@@ -78,20 +94,26 @@ func (i *TCPInterceptor) handleConn(posConn net.Conn) {
 	var captured bytes.Buffer
 	tee := io.TeeReader(posConn, &captured)
 
-	var fwdWg sync.WaitGroup
-	fwdWg.Add(2)
-
+	// POS -> printer is one-way: the POS sends a print job and the printer only
+	// receives (it does not send data back). A job is complete when the POS
+	// stops sending (EOF on the tee). We must not wait on the reverse direction,
+	// or a live printer that never writes back will hang the capture forever.
+	done := make(chan struct{})
 	go func() {
-		defer fwdWg.Done()
+		defer close(done)
 		io.Copy(printerConn, tee)
+		// Half-close our write side so the printer flushes the job.
+		if tc, ok := printerConn.(*net.TCPConn); ok {
+			tc.CloseWrite()
+		}
 	}()
 
+	// Mirror any printer->POS bytes (status/ack) best-effort; never block on it.
 	go func() {
-		defer fwdWg.Done()
 		io.Copy(posConn, printerConn)
 	}()
 
-	fwdWg.Wait()
+	<-done
 
 	if i.handler != nil && captured.Len() > 0 {
 		i.handler(captured.Bytes())

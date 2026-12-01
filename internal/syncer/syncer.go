@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/tabeza/fast/internal/format"
 	"github.com/tabeza/fast/internal/logger"
 	"github.com/tabeza/fast/internal/queue"
 )
@@ -22,16 +24,20 @@ type Syncer struct {
 	heartbeatEndpoint string
 	deviceID          string
 	barID             string
+	apiKey            string
 	version           string
 	batchSize         int
 	maxRetries        int
 	interval          time.Duration
 	log               *logger.Logger
 	stop              chan struct{}
+
+	mu        sync.Mutex
+	formatKey string
 }
 
 // New creates a Syncer.
-func New(q *queue.Queue, endpoint, deviceID, barID, version string, log *logger.Logger) *Syncer {
+func New(q *queue.Queue, endpoint, apiKey, deviceID, barID, version string, log *logger.Logger) *Syncer {
 	// Derive heartbeat endpoint from cloud endpoint
 	// e.g. https://tabeza.co.ke/api/printer/relay -> https://tabeza.co.ke/api/printer/heartbeat
 	heartbeatEndpoint := endpoint
@@ -56,6 +62,7 @@ func New(q *queue.Queue, endpoint, deviceID, barID, version string, log *logger.
 		heartbeatEndpoint: heartbeatEndpoint,
 		deviceID:          deviceID,
 		barID:             barID,
+		apiKey:            apiKey,
 		version:           version,
 		batchSize:         50,
 		maxRetries:        5,
@@ -118,7 +125,7 @@ func (s *Syncer) tick() {
 	}
 }
 
-// ParsedItem matches the parser's Item output.
+// ParsedItem matches the parser's Item output (camelCase, sent to relay).
 type ParsedItem struct {
 	Name     string  `json:"name"`
 	Quantity float64 `json:"quantity"`
@@ -126,33 +133,9 @@ type ParsedItem struct {
 	Total    float64 `json:"total"`
 }
 
-// ParsedLevy matches the parser's Levy output.
-type ParsedLevy struct {
-	Name   string  `json:"name"`
-	Amount float64 `json:"amount"`
-}
-
-// ParsedReceipt matches the parser's full output.
-type ParsedReceipt struct {
-	Items         []ParsedItem `json:"items"`
-	Subtotal      float64      `json:"subtotal"`
-	TaxAmount     float64      `json:"tax_amount"`
-	TaxType       string       `json:"tax_type"`
-	TaxPin        string       `json:"tax_pin"`
-	Levies        []ParsedLevy `json:"levies"`
-	Total         float64      `json:"total"`
-	ReceiptNumber string       `json:"receipt_number"`
-	Date          string       `json:"date"`
-	Currency      string       `json:"currency"`
-	VendorName    string       `json:"vendor_name"`
-	VendorAddress string       `json:"vendor_address"`
-	VendorPhone   string       `json:"vendor_phone"`
-	VendorCity    string       `json:"vendor_city"`
-}
-
 func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
-	// Parse the structured JSON from the parser
-	var parsed ParsedReceipt
+	// Parse the structured JSON from the parser.
+	var parsed format.Receipt
 	if r.ParsedJSON.Valid && r.ParsedJSON.String != "" {
 		if err := json.Unmarshal([]byte(r.ParsedJSON.String), &parsed); err != nil {
 			s.log.Warn("syncer: failed to unmarshal parsed_json", map[string]interface{}{
@@ -163,25 +146,51 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 		}
 	}
 
-	// Determine parser type for metadata
-	parserType := "ollama"
-	if r.Confidence >= 1.0 {
-		parserType = "regex"
-	} else if r.Confidence == 0 {
-		parserType = "manual"
+	// Map items to the relay payload's {name, quantity, price, total} shape.
+	items := make([]ParsedItem, 0, len(parsed.Items))
+	for _, it := range parsed.Items {
+		items = append(items, ParsedItem{
+			Name:     it.Name,
+			Quantity: it.Quantity,
+			Price:    it.UnitPrice,
+			Total:    it.Total,
+		})
 	}
 
-	// Map confidence score to tabeza-staff's string enum
+	// Which parser produced this extraction. Recorded explicitly at capture time
+	// rather than guessed from the confidence float, which could not tell a
+	// built-in template from a cloud result.
+	parserType := r.ParserSource
+	if parserType == "" {
+		switch {
+		case r.Confidence >= 1.0:
+			parserType = "template"
+		case r.Confidence > 0:
+			parserType = "cloud"
+		default:
+			parserType = "manual"
+		}
+	}
+
 	parserConfidence := "low"
-	if r.Confidence >= 1.0 {
+	switch {
+	case r.Confidence >= 1.0:
 		parserConfidence = "high"
-	} else if r.Confidence >= 0.7 {
+	case r.Confidence >= 0.7:
 		parserConfidence = "medium"
 	}
 
-	// Generate idempotency key: hash of bar_id + receipt_number + total
-	idempotencyInput := fmt.Sprintf("%s:%s:%.2f", r.BarID, parsed.ReceiptNumber, parsed.Total)
-	idempotencyKey := sha256Hash(idempotencyInput)
+	// "learning" is the honest state for a receipt we captured but could not
+	// parse yet: it is queued, visible, and will be re-parsed once a template
+	// exists. It is not an error.
+	parsingState := "parsed"
+	if r.Confidence <= 0 {
+		parsingState = "learning"
+	}
+
+	// Idempotency key: hash of bar + format + raw content. Byte-identical
+	// receipts collapse to one job; distinct receipts always differ.
+	idempotencyKey := sha256Hash(r.BarID + "|" + r.FormatKey + "|" + r.RawText)
 
 	// Build payload matching tabeza-staff POST /api/printer/relay PrintJobPayload interface
 	payload := map[string]interface{}{
@@ -189,38 +198,35 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 		"driverId":  s.deviceID,
 		"timestamp": r.CapturedAt.Format(time.RFC3339),
 
-		// Structured parsed data — FAST does parsing locally, sends JSON
+		// Structured parsed data — Docket extracts locally and sends JSON
 		"parsedData": map[string]interface{}{
-			"items":          parsed.Items,
-			"subtotal":       parsed.Subtotal,
-			"taxAmount":      parsed.TaxAmount,
-			"taxType":        parsed.TaxType,
-			"taxPin":         parsed.TaxPin,
-			"levies":         parsed.Levies,
-			"total":          parsed.Total,
-			"receiptNumber":  parsed.ReceiptNumber,
-			"date":           parsed.Date,
-			"currency":       parsed.Currency,
-			"vendorName":     parsed.VendorName,
-			"vendorAddress":  parsed.VendorAddress,
-			"vendorPhone":    parsed.VendorPhone,
-			"vendorCity":     parsed.VendorCity,
-			"rawText":        r.RawText,
-			"confidence":     parserConfidence,
+			"items":         items,
+			"subtotal":      parsed.Subtotal,
+			"total":         parsed.Total,
+			"receiptNumber": parsed.ReceiptNumber,
+			"date":          parsed.Date,
+			"rawText":       r.RawText,
+			"confidence":    parserConfidence,
+			"parsingState":  parsingState,
 		},
 
 		// Full raw text for debugging / re-parse
 		"rawText":      r.RawText,
-		"printerName":  "FAST Interceptor",
+		"printerName":  "Docket Interceptor",
 		"documentName": parsed.ReceiptNumber,
 
 		"metadata": map[string]interface{}{
+			// "fast" stays the wire value: existing rows and installed relays use
+			// it, and tabeza-staff accepts it. The product is Docket.
 			"source":             "fast",
+			"product":            "docket",
 			"jobId":              idempotencyKey,
 			"parsing_confidence": parserConfidence,
 			"parsing_method":     parserType,
+			"parsing_state":      parsingState,
 			"parser_confidence":  r.Confidence,
 			"device_id":          s.deviceID,
+			"format_key":         r.FormatKey,
 		},
 	}
 
@@ -234,6 +240,9 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if s.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+s.apiKey)
+	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -252,6 +261,20 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 // Stop halts the sync loop.
 func (s *Syncer) Stop() {
 	close(s.stop)
+}
+
+// SetFormatKey records the most recently captured format so heartbeats can
+// report which POS format this device is currently on.
+func (s *Syncer) SetFormatKey(k string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.formatKey = k
+}
+
+func (s *Syncer) currentFormatKey() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.formatKey
 }
 
 func sha256Hash(input string) string {

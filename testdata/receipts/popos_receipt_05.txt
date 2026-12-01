@@ -1,0 +1,37 @@
+POPOS BAR & LOUNGE
+------------------------------------------
+Kakamega, Western Kenya
+Tel: 0712 345 678
+
+Receipt No.  PO-006512
+Date         22/07/2026
+Time         22:54
+Cashier      DAVID
+Customer     Walk-in
+KRA PIN      P051234567X
+
+------------------------------------------
+ITEM                         QTY       KSh
+------------------------------------------
+Tusker Lager 500ml             2       700
+White Cap Lager 500ml          2       700
+Chicken Wings                  1       450
+Beef Burger                    1       850
+Chips Masala                   1       350
+Fresh Juice                    1       250
+------------------------------------------
+SUBTOTAL                              3,300
+TAX                                   INCL.
+TOTAL                                 3,300
+------------------------------------------
+
+PAYMENT: M-PESA PAYBILL
+PAYBILL NO: 401234
+ACCOUNT NO: PO-006512
+M-PESA RECEIPT: U8P3K7M2N5
+AMOUNT PAID: KSh 3,300.00
+
+------------------------------------------
+       FAST Receipt to Phone
+     Thank you for visiting Popos!
+------------------------------------------

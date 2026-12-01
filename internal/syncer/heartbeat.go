@@ -16,10 +16,11 @@ func (s *Syncer) sendHeartbeat(ctx context.Context) error {
 	heartbeatEndpoint := s.heartbeatEndpoint
 
 	payload := map[string]interface{}{
-		"barId":    s.barID,
-		"driverId": s.deviceID,
-		"version":  s.version,
-		"status":   "online",
+		"barId":     s.barID,
+		"driverId":  s.deviceID,
+		"version":   s.version,
+		"status":    "online",
+		"formatKey": s.currentFormatKey(),
 	}
 
 	body, err := json.Marshal(payload)
@@ -32,6 +33,9 @@ func (s *Syncer) sendHeartbeat(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if s.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+s.apiKey)
+	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {

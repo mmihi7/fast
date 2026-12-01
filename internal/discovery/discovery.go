@@ -7,7 +7,12 @@ import (
 	"github.com/grandcat/zeroconf"
 )
 
-// Server advertises FAST via mDNS.
+// ServiceName is the mDNS service type Docket advertises on the venue LAN.
+// The agent was previously advertised as "_fast._tcp"; nothing in the workspace
+// consumes it, so the rename is safe.
+const ServiceName = "_docket._tcp"
+
+// Server advertises Docket via mDNS.
 type Server struct {
 	server *zeroconf.Server
 }
@@ -21,7 +26,7 @@ func New(instanceName string, port int) (*Server, error) {
 
 	srv, err := zeroconf.Register(
 		instanceName,
-		"_fast._tcp",
+		ServiceName,
 		"local.",
 		port,
 		[]string{"path=/", "version=1.0"},

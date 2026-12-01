@@ -1,4 +1,4 @@
-# FAST Agent Windows Installer
+# Docket Agent Windows Installer
 # Run as Administrator: .\install.ps1 -BinaryPath .\bin\fast-windows-amd64.exe -ConfigPath .\config.json
 
 param(
@@ -12,7 +12,7 @@ $InstallDir = "$env:ProgramFiles\fast"
 $DataDir = "$env:ProgramData\fast"
 $BinaryName = "fast.exe"
 
-Write-Host "=== FAST Agent Windows Installer ===" -ForegroundColor Cyan
+Write-Host "=== Docket Agent Windows Installer ===" -ForegroundColor Cyan
 
 # Check for Administrator privileges
 $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -59,34 +59,34 @@ if (-not $nssm) {
     # Stop and remove existing service if present
     $existingService = Get-Service -Name "fast" -ErrorAction SilentlyContinue
     if ($existingService) {
-        Write-Host "Stopping existing FAST service..." -ForegroundColor Gray
+        Write-Host "Stopping existing Docket service..." -ForegroundColor Gray
         nssm stop fast 2>$null
         nssm remove fast confirm 2>$null
     }
 
     # Install service
-    Write-Host "Installing FAST as a Windows service..." -ForegroundColor Gray
+    Write-Host "Installing Docket as a Windows service..." -ForegroundColor Gray
     nssm install fast "$InstallDir\$BinaryName" -config "$DataDir\config.json"
     nssm set fast AppDirectory "$InstallDir"
     nssm set fast AppStdout "$DataDir\stdout.log"
     nssm set fast AppStderr "$DataDir\stderr.log"
     nssm set fast Start SERVICE_AUTO_START
 
-    Write-Host "Starting FAST service..." -ForegroundColor Gray
+    Write-Host "Starting Docket service..." -ForegroundColor Gray
     nssm start fast
 }
 
 # Firewall rule for Web GUI
-Write-Host "Adding firewall rule for FAST GUI (port 3000)..." -ForegroundColor Gray
-$existingRule = Get-NetFirewallRule -DisplayName "FAST GUI" -ErrorAction SilentlyContinue
+Write-Host "Adding firewall rule for Docket GUI (port 3000)..." -ForegroundColor Gray
+$existingRule = Get-NetFirewallRule -DisplayName "Docket GUI" -ErrorAction SilentlyContinue
 if (-not $existingRule) {
-    New-NetFirewallRule -DisplayName "FAST GUI" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow | Out-Null
+    New-NetFirewallRule -DisplayName "Docket GUI" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow | Out-Null
 } else {
     Write-Host "Firewall rule already exists." -ForegroundColor Gray
 }
 
 Write-Host ""
-Write-Host "FAST installed successfully." -ForegroundColor Green
+Write-Host "Docket installed successfully." -ForegroundColor Green
 Write-Host "  Install dir : $InstallDir" -ForegroundColor White
 Write-Host "  Config dir  : $DataDir" -ForegroundColor White
 Write-Host "  GUI         : http://localhost:3000" -ForegroundColor White

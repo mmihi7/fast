@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FAST — Send Receipts</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e2e8f0; line-height: 1.5; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 0; border-bottom: 1px solid #334155; margin-bottom: 20px; }
+  h1 { font-size: 22px; color: #38bdf8; }
+  .cols { display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+  @media (max-width: 800px) { .cols { grid-template-columns: 1fr; } }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; margin-bottom: 12px; }
+  .qr { text-align: center; }
+  .qr img { width: 200px; height: 200px; border-radius: 12px; background: #fff; padding: 8px; }
+  .slug { font-size: 22px; font-weight: 700; letter-spacing: 4px; color: #38bdf8; text-align: center; margin: 10px 0; }
+  .muted { color: #94a3b8; font-size: 12px; text-align: center; word-break: break-all; }
+  .customer { display: flex; justify-content: space-between; align-items: center;
+    padding: 12px; border: 1px solid #334155; border-radius: 10px; margin-bottom: 8px; }
+  .customer .dot { width: 9px; height: 9px; border-radius: 50%; background: #4ade80; display: inline-block; margin-right: 8px; }
+  .receipt { padding: 12px; border: 1px solid #334155; border-radius: 10px; margin-bottom: 10px; }
+  .receipt .meta { color: #94a3b8; font-size: 12px; margin-bottom: 6px; }
+  .receipt .total { font-size: 16px; font-weight: 700; }
+  .send-row { display: flex; gap: 8px; margin-top: 10px; }
+  select, button { background: #0f172a; border: 1px solid #475569; color: #e2e8f0;
+    padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+  button { background: #0ea5e9; border: none; cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .empty { color: #64748b; text-align: center; padding: 24px; font-size: 13px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge-synced { background: #4ade8020; color: #4ade80; }
+  .badge-pending { background: #fbbf2420; color: #fbbf24; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>FAST Receipts</h1><span class="muted" id="venueLabel">—</span></div>
+    <span class="muted" id="clock"></span>
+  </header>
+
+  <div class="cols">
+    <div>
+      <div class="card">
+        <h2>Connect customers</h2>
+        <div class="qr"><img id="qrImg" src="" alt="QR"></div>
+        <div class="slug" id="slug">——</div>
+        <div class="muted" id="joinUrl">—</div>
+      </div>
+
+      <div class="card">
+        <h2>Connected customers</h2>
+        <div id="customers"><div class="empty">No customers yet.</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Receipts to send</h2>
+        <div id="receipts"><div class="empty">No receipts captured.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function el(id){return document.getElementById(id);}
+var state = { devices: [] };
+
+function money(n){ n = Number(n)||0; return 'KSh ' + n.toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+function fetchState(){
+  fetch('/api/standalone/state').then(function(r){return r.json();}).then(function(s){
+    state.devices = s.devices || [];
+    el('slug').textContent = s.slug || '——';
+    el('joinUrl').textContent = s.join_url || '';
+    el('venueLabel').textContent = s.venue_name || '';
+    if (s.qr_url && el('qrImg').getAttribute('src') !== s.qr_url) el('qrImg').src = s.qr_url;
+    renderCustomers();
+  }).catch(function(){});
+}
+
+function fetchReceipts(){
+  fetch('/api/receipts').then(function(r){return r.json();}).then(function(d){
+    var receipts = (d.receipts || []).filter(function(x){ return x.sync_status === 'pending'; });
+    renderReceipts(receipts);
+  }).catch(function(){});
+}
+
+function renderCustomers(){
+  var box = el('customers');
+  if (!state.devices.length){ box.innerHTML = '<div class="empty">No customers yet.</div>'; return; }
+  box.innerHTML = state.devices.map(function(d){
+    return '<div class="customer"><span><span class="dot"></span>' + esc(d.name || 'Guest') + '</span>' +
+      '<span class="muted">' + esc(d.device_id) + '</span></div>';
+  }).join('');
+}
+
+function renderReceipts(receipts){
+  var box = el('receipts');
+  if (!receipts.length){ box.innerHTML = '<div class="empty">No receipts captured.</div>'; return; }
+  box.innerHTML = receipts.map(function(r){
+    var parsed = {};
+    try { parsed = JSON.parse((r.parsed_json && r.parsed_json.String) || '{}'); } catch(e){}
+    var total = parsed.total != null ? parsed.total : 0;
+    var opts = state.devices.map(function(d){
+      return '<option value="' + esc(d.device_id) + '">' + esc(d.name || 'Guest') + '</option>';
+    }).join('');
+    return '<div class="receipt" id="rcpt-' + r.id + '">' +
+      '<div class="meta">#' + r.id + ' · ' + esc(parsed.receipt_number || '') + '</div>' +
+      '<div class="total">' + money(total) + '</div>' +
+      '<div class="send-row">' +
+        '<select id="sel-' + r.id + '">' + (opts || '<option value="">No customers connected</option>') + '</select>' +
+        '<button id="btn-' + r.id + '" onclick="send(' + r.id + ')"' + (state.devices.length ? '' : ' disabled') + '>Send</button>' +
+      '</div></div>';
+  }).join('');
+}
+
+function send(id){
+  var device = el('sel-' + id).value;
+  if (!device) return;
+  var btn = el('btn-' + id);
+  btn.disabled = true; btn.textContent = 'Sending…';
+  fetch('/api/standalone/send', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ receipt_id: id, device_id: device })
+  }).then(function(r){ return r.json().then(function(b){ return {ok:r.ok, body:b}; }); })
+  .then(function(res){
+    if (res.ok){ fetchReceipts(); }
+    else { btn.disabled = false; btn.textContent = 'Send'; alert('Send failed: ' + (res.body.error || 'unknown')); }
+  });
+}
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+
+function tick(){ el('clock').textContent = new Date().toLocaleTimeString(); }
+
+fetchState(); fetchReceipts();
+setInterval(fetchState, 2000);
+setInterval(fetchReceipts, 3000);
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>

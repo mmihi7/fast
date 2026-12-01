@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== FAST Local Test Harness ==="
+echo "=== Docket Local Test Harness ==="
 echo ""
 
 # Build everything
@@ -19,8 +19,6 @@ cat > bin/test-config.json <<'EOF'
   "printer_addr": "localhost:9102",
   "printer_type": "thermal",
   "printer_code_page": "windows-1252",
-  "ollama_endpoint": "http://localhost:11434",
-  "ollama_model": "llama3.2",
   "db_path": "bin/test-fast.db"
 }
 EOF
@@ -38,8 +36,8 @@ echo "[3/6] Starting mock cloud on :8081..."
 ./bin/mock-cloud :8081 &
 CLOUD_PID=$!
 
-# Start FAST in background
-echo "[4/6] Starting FAST agent (GUI on http://localhost:3000)..."
+# Start Docket in background
+echo "[4/6] Starting Docket agent (GUI on http://localhost:3000)..."
 ./bin/fast -config bin/test-config.json -admin 127.0.0.1:8082 -gui 127.0.0.1:3000 &
 FAST_PID=$!
 

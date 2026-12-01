@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+#
+# Docket relay — minimal hosted service for generic receipt transfer
+# (standalone mode, no Tabeza). Multi-arch: docker buildx build --platform linux/amd64,linux/arm64
+#
+#   docker run -p 8080:8080 -v relay-data:/data \
+#     -e BASE_URL=https://relay.example.com docket-relay:dev
+
+FROM golang:1.22-alpine AS builder
+RUN apk add --no-cache tzdata ca-certificates
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath \
+      -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/docket-relay ./cmd/fast-relay \
+ && mkdir -p /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+COPY --from=builder --chown=nonroot:nonroot /out/docket-relay /usr/local/bin/docket-relay
+COPY --from=builder --chown=nonroot:nonroot /out/data /data
+
+WORKDIR /data
+USER nonroot:nonroot
+
+ENV DB_PATH=/data/relay.db
+EXPOSE 8080
+VOLUME ["/data"]
+
+ENTRYPOINT ["/usr/local/bin/docket-relay"]

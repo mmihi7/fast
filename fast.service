@@ -1,5 +1,5 @@
 [Unit]
-Description=FAST Receipt Capture Agent
+Description=Docket Receipt Capture Agent
 After=network.target
 
 [Service]
@@ -19,7 +19,7 @@ SyslogIdentifier=fast
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/fast
+ReadWritePaths=/var/lib/fast /etc/fast
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 

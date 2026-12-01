@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/tabeza/fast/internal/config"
@@ -22,6 +23,7 @@ type Server struct {
 	http        *http.Server
 	pairingCode string
 	paired      bool
+	stopping    atomic.Bool
 }
 
 // New creates an API server.
@@ -33,7 +35,11 @@ func New(addr string, cfg *config.Config, q *queue.Queue, log *logger.Logger) *S
 		log:  log,
 	}
 	mux := http.NewServeMux()
+	// /healthz and /readyz are the container probes; /health is the original
+	// endpoint and stays for the installers and GUI.
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/readyz", s.handleReady)
 	mux.HandleFunc("/status", s.auth(s.handleStatus))
 	mux.HandleFunc("/config", s.auth(s.handleConfig))
 	mux.HandleFunc("/logs", s.auth(s.handleLogs))
@@ -51,6 +57,12 @@ func New(addr string, cfg *config.Config, q *queue.Queue, log *logger.Logger) *S
 // SetPairingCode enables LAN access with the given code.
 func (s *Server) SetPairingCode(code string) {
 	s.pairingCode = code
+}
+
+// SetStopping marks the process as shutting down so /readyz reports not-ready
+// before the listener closes.
+func (s *Server) SetStopping(v bool) {
+	s.stopping.Store(v)
 }
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
@@ -72,8 +84,25 @@ func (s *Server) isLocalhost(r *http.Request) bool {
 	return host == "127.0.0.1" || host == "::1"
 }
 
+// handleHealth is liveness: the process is up and serving.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]string{"status": "ok"})
+	writeJSON(w, map[string]string{"status": "ok", "product": "docket"})
+}
+
+// handleReady is readiness: the agent can accept and store work. A stopping
+// process reports 503 so load balancers and supervisors drain it.
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	if s.stopping.Load() {
+		http.Error(w, `{"status":"stopping"}`, http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if _, err := s.q.Stats(ctx); err != nil {
+		http.Error(w, fmt.Sprintf(`{"status":"not_ready","error":%q}`, err.Error()), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "ready"})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -86,14 +115,38 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	learning, err := s.q.LearningCount(ctx)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	formats, err := s.q.FormatKeys(ctx, 5)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	rawRetained, err := s.q.RawRetainedCount(ctx)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	c := s.cfg.Get()
 	writeJSON(w, map[string]interface{}{
-		"queue_stats": stats,
+		"product":        "docket",
+		"queue_stats":    stats,
+		"learning_count": learning,
+		"raw_retained":   rawRetained,
+		"enrolment":      c.Enrolment,
+		"formats":        formats,
 		"config": map[string]string{
-			"bar_id":   s.cfg.Get().BarID,
-			"listen":     s.cfg.Get().ListenAddr,
-			"printer":    s.cfg.Get().PrinterAddr,
-			"cloud":      s.cfg.Get().CloudEndpoint,
-			"ollama":     s.cfg.Get().OllamaEndpoint,
+			"bar_id":  c.BarID,
+			"listen":  c.ListenAddr,
+			"printer": c.PrinterAddr,
+			"cloud":   c.CloudEndpoint,
+			"db_path": c.DBPath,
 		},
 	})
 }
@@ -103,14 +156,13 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		c := s.cfg.Get()
 		writeJSON(w, map[string]interface{}{
-			"bar_id":          c.BarID,
-			"listen_addr":     c.ListenAddr,
-			"printer_addr":    c.PrinterAddr,
-			"capture_mode":    string(c.CaptureMode),
-			"cloud_endpoint":  c.CloudEndpoint,
-			"ollama_endpoint": c.OllamaEndpoint,
-			"ollama_model":    c.OllamaModel,
-			"db_path":         c.DBPath,
+			"bar_id":         c.BarID,
+			"listen_addr":    c.ListenAddr,
+			"printer_addr":   c.PrinterAddr,
+			"capture_mode":   string(c.CaptureMode),
+			"cloud_endpoint": c.CloudEndpoint,
+			"enrolment":      c.Enrolment,
+			"db_path":        c.DBPath,
 		})
 	case http.MethodPost:
 		var updates map[string]interface{}
@@ -128,8 +180,12 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if v, ok := updates["cloud_endpoint"].(string); ok {
 				c.CloudEndpoint = v
 			}
-			if v, ok := updates["ollama_endpoint"].(string); ok {
-				c.OllamaEndpoint = v
+			// Allow an operator (or an installer) to reset learning after a POS
+			// swap, without hand-editing config.json.
+			if v, ok := updates["enrolment_state"].(string); ok {
+				c.Enrolment.State = config.EnrolmentState(v)
+				c.Enrolment.FormatKey = ""
+				c.Enrolment.TemplateVersion = 0
 			}
 		}); err != nil {
 			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusInternalServerError)
@@ -178,6 +234,7 @@ func (s *Server) Start() error {
 
 // Stop shuts down the API server.
 func (s *Server) Stop(ctx context.Context) error {
+	s.stopping.Store(true)
 	return s.http.Shutdown(ctx)
 }
 

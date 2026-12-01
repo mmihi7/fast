@@ -1,0 +1,34 @@
+POPOS
+BAR • RESTAURANT • LOUNGE
+KAKAMEGA
+
+PIN No. P051234567X
+Receipt # 000927
+Date 20-07-2026  23:16
+Server: MERCY
+Order: 44
+
+--------------------------------
+ITEM                     QTY  KSh
+--------------------------------
+Tusker Cider             2    900
+Chicken Wings            1    450
+Beef Burger              1    850
+Chips                    1    300
+Passion Mojito           2    900
+Mineral Water 500ml      2    200
+--------------------------------
+TOTAL                         3,600
+--------------------------------
+
+PAYMENT
+M-PESA PAYBILL
+Business No: 401234
+Account: POPOS927
+M-PESA CODE: N7K4P2L9Q1
+PAID: KSh 3,600.00
+
+Tax inclusive.
+Thank you for choosing Popos.
+
+        FAST Receipt to Phone

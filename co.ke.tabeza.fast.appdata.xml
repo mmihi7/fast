@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>co.ke.tabeza.fast</id>
+  <name>FAST Receipt Agent</name>
+  <summary>Capture POS printer traffic and sync receipts to Tabeza</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>
+      FAST is a local agent that captures POS printer traffic (TCP, USB, serial,
+      or file), converts it to text, and extracts a structured receipt. It runs a
+      built-in web viewer and syncs receipts to the venue's Tabeza dashboard.
+    </p>
+  </description>
+  <launchable type="desktop-id">co.ke.tabeza.fast.desktop</launchable>
+  <url type="homepage">https://tabeza.co.ke</url>
+  <developer_name>Tabeza</developer_name>
+  <categories>
+    <category>Utility</category>
+    <category>Office</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-11-04"/>
+  </releases>
+</component>

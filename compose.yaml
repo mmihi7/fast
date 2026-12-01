@@ -1,0 +1,168 @@
+# Docket — one image, three shapes. Pick a profile:
+#
+#   dev        local development + tests (mock printer, mock cloud, sender)
+#   gateway    store gateway for multi-till supermarkets (capture-only)
+#   standalone relay + agent, no Tabeza (generic receipt transfer)
+#
+#   docker compose --profile dev up --build
+#   docker compose --profile gateway up -d
+#   docker compose --profile standalone up --build
+#
+# Venue Windows tills do NOT use Docker: run the native binary there (USB/serial
+# capture and host networking are not available on Docker Desktop).
+
+name: docket
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # ── dev ────────────────────────────────────────────────────────────────────
+  mock-printer:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: mock-printer
+    networks: [docket-net]
+
+  mock-cloud:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: mock-cloud
+    ports:
+      - "8081:8081"
+    networks: [docket-net]
+
+  docket:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - mock-printer
+      - mock-cloud
+    environment:
+      DOCKET_BAR_ID: docker-test-venue
+      DOCKET_API_KEY: docker-test-key
+      DOCKET_CLOUD_ENDPOINT: http://mock-cloud:8081/api/printer/relay
+      DOCKET_CAPTURE_MODE: tcp
+      DOCKET_LISTEN_ADDR: ":9100"
+      DOCKET_PRINTER_ADDR: mock-printer:9100
+      DOCKET_ONLINE_PARSE_ENABLED: "false"
+      DOCKET_DB_PATH: /data/fast.db
+    volumes:
+      - docket-data:/data
+    ports:
+      - "9101:9100"   # POS listen
+      - "8082:8080"   # admin API
+      - "3000:3000"   # venue GUI
+    networks: [docket-net]
+
+  sender:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: test-sender
+    depends_on:
+      - docket
+    command: ["docket:9100", "thermal"]
+    networks: [docket-net]
+
+  # ── gateway ───────────────────────────────────────────────────────────────
+  # One container per store. Tills send a copy of each print job to :9100 and we
+  # capture without forwarding (DOCKET_PRINTER_ADDR empty), so many tills with
+  # their own printers can share one gateway.
+  gateway:
+    <<: *hardening
+    profiles: ["gateway"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docket-gateway
+    environment:
+      # The agent refuses to start with an empty bar_id, so a missing value fails
+      # loudly at runtime rather than breaking `docker compose config` for other
+      # profiles.
+      DOCKET_BAR_ID: ${DOCKET_BAR_ID:-}
+      DOCKET_API_KEY: ${DOCKET_API_KEY:-}
+      DOCKET_CLOUD_ENDPOINT: ${DOCKET_CLOUD_ENDPOINT:-https://tabeza.co.ke/api/printer/relay}
+      DOCKET_CAPTURE_MODE: tcp
+      DOCKET_LISTEN_ADDR: ":9100"
+      DOCKET_PRINTER_ADDR: ""          # capture-only: do not forward
+      DOCKET_ONLINE_PARSE_ENABLED: ${DOCKET_ONLINE_PARSE_ENABLED:-true}
+      DOCKET_DB_PATH: /data/fast.db
+    command: ["-config", "/data/config.json", "-admin", "0.0.0.0:8080", "-gui", "0.0.0.0:3000", "-device-id", "${DOCKET_DEVICE_ID:-store-01}"]
+    volumes:
+      - gateway-data:/data
+    ports:
+      - "9100:9100"
+      - "8080:8080"
+      - "3000:3000"
+
+  # ── standalone ────────────────────────────────────────────────────────────
+  relay:
+    profiles: ["standalone"]
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+    environment:
+      BASE_URL: ${DOCKET_RELAY_BASE_URL:-http://localhost:8080}
+    ports:
+      - "8080:8080"
+    volumes:
+      - relay-data:/data
+    networks: [docket-standalone-net]
+
+  standalone-printer:
+    profiles: ["standalone"]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+      target: mock-printer
+    networks: [docket-standalone-net]
+
+  standalone-docket:
+    profiles: ["standalone"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - relay
+      - standalone-printer
+    environment:
+      DOCKET_STANDALONE: "true"
+      DOCKET_RELAY_ENDPOINT: http://relay:8080
+      DOCKET_VENUE_NAME: Demo Venue
+      DOCKET_CAPTURE_MODE: tcp
+      DOCKET_LISTEN_ADDR: ":9100"
+      DOCKET_PRINTER_ADDR: standalone-printer:9100
+      DOCKET_DB_PATH: /data/fast.db
+    volumes:
+      - standalone-data:/data
+    ports:
+      - "3000:3000"   # venue screen
+      - "9102:9100"   # POS listen
+    networks: [docket-standalone-net]
+
+networks:
+  docket-net:
+    driver: bridge
+  docket-standalone-net:
+    driver: bridge
+
+volumes:
+  docket-data:
+  gateway-data:
+  relay-data:
+  standalone-data:

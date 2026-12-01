@@ -1,4 +1,4 @@
-.PHONY: all build build-linux build-arm64 build-windows build-darwin test clean install test-tools
+.PHONY: all build build-linux build-arm64 build-windows build-darwin test clean install test-tools docker docker-gateway docker-dev
 
 BINARY_NAME=fast
 VERSION=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
@@ -40,3 +40,17 @@ install: build
 	useradd -r -s /bin/false fast 2>/dev/null || true
 	chown -R fast:fast /var/lib/fast
 	systemctl daemon-reload
+
+# Containers. The venue path stays the native binary; these are the gateway and
+# relay shapes (see README "Deployment shapes").
+docker:
+	docker build --build-arg VERSION=$(VERSION) -t docket:$(VERSION) .
+
+docker-gateway:
+	docker compose --profile gateway up -d --build
+
+docker-dev:
+	docker compose --profile dev up --build -d
+
+docker-down:
+	docker compose --profile dev --profile gateway --profile standalone down

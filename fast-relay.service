@@ -1,0 +1,19 @@
+[Unit]
+Description=Docket Receipt Relay
+After=network.target
+
+[Service]
+Type=simple
+User=fast-relay
+Group=fast-relay
+ExecStart=/usr/local/bin/fast-relay -addr :8080 -db /var/lib/fast-relay/relay.db -base-url https://relay.example.com
+Restart=always
+RestartSec=5
+# Set your public base URL above (the HTTPS URL the QR/join links point at).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/fast-relay
+
+[Install]
+WantedBy=multi-user.target

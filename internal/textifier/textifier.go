@@ -9,7 +9,7 @@ import (
 
 // Textifier converts raw printer bytes into clean plain text.
 type Textifier struct {
-	CodePage string
+	CodePage    string
 	PrinterType string // "thermal" (ESC/POS) or "inkjet" (ESC/P2)
 }
 
@@ -22,6 +22,7 @@ func New(codePage, printerType string) *Textifier {
 }
 
 // Convert transforms printer bytes into plain text.
+// Convert turns raw printer bytes into text.
 func (t *Textifier) Convert(data []byte) (string, error) {
 	switch t.PrinterType {
 	case "inkjet", "escp2":
@@ -29,6 +30,37 @@ func (t *Textifier) Convert(data []byte) (string, error) {
 	default:
 		return t.convertESCPOS(data)
 	}
+}
+
+// LooksRaster reports whether a captured job is likely an image rather than text.
+//
+// ESC/POS bit-image commands mean the receipt was never text: the POS sent a
+// bitmap row by row. No text parser — and no text-LLM repair step — can read
+// that; it needs rendering or a vision model. Detecting it at capture is what
+// lets the server choose the right track instead of guessing from noise.
+func LooksRaster(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	for i := 0; i+2 < len(data); i++ {
+		switch {
+		case data[i] == 0x1D && data[i+1] == 0x76 && (data[i+2] == 0x30 || data[i+2] == 0x31):
+			return true // GS v 0 / GS v 1 raster image
+		case data[i] == 0x1B && data[i+1] == 0x2A:
+			return true // ESC * bit-image
+		case data[i] == 0x1B && data[i+1] == 0x28 && data[i+2] == 0x47:
+			return true // ESC ( G graphics mode (ESC/P2)
+		}
+	}
+
+	// Fallback: a stream that is mostly non-printable is not a text job.
+	nonText := 0
+	for _, b := range data {
+		if b != 0x09 && b != 0x0A && b != 0x0D && (b < 0x20 || b == 0x7F) {
+			nonText++
+		}
+	}
+	return float64(nonText)/float64(len(data)) > 0.30
 }
 
 // convertESCPOS handles thermal receipt printers.
@@ -134,8 +166,44 @@ func (t *Textifier) decodeRune(data []byte) (rune, int, error) {
 	if b < 0x80 {
 		return rune(b), 1, nil
 	}
-	return windows1252ToRune(b), 1, nil
+
+	// The codepage is part of the learned template, not a guess: a POS that
+	// prints CP437 through a windows-1252 decoder produces mojibake that no
+	// repair rule can recover.
+	switch strings.ToLower(strings.TrimSpace(t.CodePage)) {
+	case "utf-8", "utf8":
+		r, size := utf8.DecodeRune(data)
+		if r == utf8.RuneError && size <= 1 {
+			return utf8.RuneError, 1, nil
+		}
+		return r, size, nil
+	case "cp437", "ibm437", "437":
+		return cp437ToRune(b), 1, nil
+	default:
+		return windows1252ToRune(b), 1, nil
+	}
 }
+
+// cp437Upper is bytes 0x80–0xFF of code page 437, the classic DOS/printer
+// codepage many POS systems still emit.
+const cp437Upper = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»" +
+	"░░▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧" +
+	"╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘ" +
+	"Ωδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0"
+
+var cp437Table = []rune(cp437Upper)
+
+// cp437ToRune maps a high byte to its CP437 rune.
+func cp437ToRune(b byte) rune {
+	i := int(b) - 0x80
+	if i < 0 || i >= len(cp437Table) {
+		return rune(b)
+	}
+	return cp437Table[i]
+}
+
+// CodePage437Len is exported for tests: the table must cover exactly 0x80–0xFF.
+func CodePage437Len() int { return len(cp437Table) }
 
 func (t *Textifier) handleESC(data []byte) int {
 	if len(data) < 2 {

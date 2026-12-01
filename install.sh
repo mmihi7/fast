@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== FAST Agent Installer ==="
+echo "=== Docket Agent Installer ==="
 
 BINARY_PATH="${1:-./bin/fast}"
 CONFIG_PATH="${2:-./config.json}"
@@ -26,6 +26,9 @@ fi
 useradd -r -s /bin/false fast 2>/dev/null || true
 chown -R fast:fast /var/lib/fast
 chmod 700 /var/lib/fast
+# The admin API writes updated config back to /etc/fast/config.json, so the
+# service user must own that directory too.
+chown -R fast:fast /etc/fast
 
 if [ -f "fast.service" ]; then
     cp fast.service /etc/systemd/system/
@@ -34,4 +37,4 @@ if [ -f "fast.service" ]; then
     echo "Service installed. Start with: systemctl start fast"
 fi
 
-echo "FAST installed successfully."
+echo "Docket installed successfully."
