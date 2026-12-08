@@ -131,6 +131,11 @@ func main() {
 		go relayClient.StartWatch(context.Background(), nil)
 	}
 
+	// reportFormat is set once the syncer exists. The interceptor closure reads
+	// it at capture time, so a format seen before the syncer is wired is simply
+	// not reported (and the enrolled format is seeded below anyway).
+	var reportFormat func(string)
+
 	icpt, err := interceptor.New(
 		string(cfg.CaptureMode),
 		cfg.ListenAddr,
@@ -141,7 +146,7 @@ func main() {
 		cfg.SerialPort,
 		cfg.SerialBaud,
 		func(data []byte) {
-			handleCapture(log, cfg, txt, q, cloudClient, tplStore, data)
+			handleCapture(log, cfg, txt, q, cloudClient, tplStore, data, reportFormat)
 		},
 	)
 	if err != nil {
@@ -162,6 +167,10 @@ func main() {
 
 	if !cfg.Standalone {
 		sync := syncer.New(q, cfg.CloudEndpoint, cfg.APIKey, devID, cfg.BarID, version, log)
+		// Seed from the persisted enrolment so the first heartbeat already tells
+		// Tabeza which format this box is on; captures then keep it current.
+		sync.SetFormatKey(cfg.Enrolment.FormatKey)
+		reportFormat = sync.SetFormatKey
 		sync.Start()
 		defer sync.Stop()
 
@@ -260,7 +269,7 @@ func probeHealth(addr string) int {
 
 // handleCapture runs the parse pipeline for one captured print job:
 // textify → detect format → parse locally → (unknown?) online parse + submit sample.
-func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textifier, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store, data []byte) {
+func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textifier, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store, data []byte, reportFormat func(string)) {
 	log.Debug("interceptor: job captured", map[string]interface{}{"bytes": len(data)})
 
 	text, err := txt.Convert(data)
@@ -271,6 +280,12 @@ func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textif
 
 	shape := format.Detect(text)
 	key := shape.Key()
+
+	// Report the format before parsing: heartbeat consumers need to know what
+	// this box is seeing even when the receipt is still in the "learning" state.
+	if reportFormat != nil && key != "" {
+		reportFormat(key)
+	}
 
 	// Textification produced nothing usable (a rasterised job, or a stream in an
 	// encoding we cannot read). Keep the original bytes and mark it learning:
@@ -494,12 +509,16 @@ func generatePairingCode() string {
 	return string(b)
 }
 
+// generateDeviceID returns a stable identity for this machine. It must not
+// change across restarts: printer_drivers is keyed on (bar_id, driver_id), so a
+// random suffix would register a new device row every time the service starts.
+// Use -device-id to run more than one agent on the same host.
 func generateDeviceID() string {
 	host, _ := os.Hostname()
 	if host == "" {
 		host = "docket-box"
 	}
-	return fmt.Sprintf("%s-%d", host, rand.Intn(10000))
+	return host
 }
 
 func deviceDesc(cfg *config.Config) string {

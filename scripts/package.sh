@@ -53,13 +53,27 @@ make_icon() {
 # --------------------------------------------------------------------------
 package_windows() {
   local arch="$1"
-  local dir="$STAGE/windows-$arch/fast"
+  local dir="$STAGE/windows-$arch/docket"
   mkdir -p "$dir"
-  build_binary windows "$arch" "$dir/fast.exe"
+  build_binary windows "$arch" "$dir/docket.exe"
   cp "$ROOT/install.ps1" "$dir/"
-  cp "$ROOT/config.json" "$dir/"
+  cat > "$dir/config.json" <<'CFG'
+{
+  "bar_id": "venue-123",
+  "api_key": "",
+  "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
+  "online_parse_enabled": false,
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "192.168.1.100:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "db_path": "C:\\ProgramData\\Docket\\docket.db",
+  "template_dir": "C:\\ProgramData\\Docket\\templates"
+}
+CFG
   cp "$ROOT/README.md" "$dir/README.txt"
-  ( cd "$STAGE/windows-$arch" && zip -qr "$DIST/fast-windows-$arch.zip" fast )
+  ( cd "$STAGE/windows-$arch" && zip -qr "$DIST/docket-windows-$arch.zip" docket )
 }
 
 # --------------------------------------------------------------------------
@@ -72,12 +86,26 @@ package_deb() {
   mkdir -p "$bindir" "$pkg/etc/fast" "$pkg/lib/systemd/system" "$pkg/DEBIAN"
 
   build_binary linux "$arch" "$bindir/fast"
-  cp "$ROOT/config.json" "$pkg/etc/fast/config.json"
+  cat > "$pkg/etc/fast/config.json" <<'CFG'
+{
+  "bar_id": "venue-123",
+  "api_key": "",
+  "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
+  "online_parse_enabled": false,
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "192.168.1.100:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "db_path": "/var/lib/docket/docket.db",
+  "template_dir": "/var/lib/docket/templates"
+}
+CFG
   chmod 0644 "$pkg/etc/fast/config.json"
   cp "$ROOT/fast.service" "$pkg/lib/systemd/system/fast.service"
 
   cat > "$pkg/DEBIAN/control" <<EOF
-Package: fast
+Package: docket
 Version: $VERSION
 Section: utils
 Priority: optional
@@ -97,7 +125,13 @@ mkdir -p /var/lib/fast
 chown -R fast:fast /var/lib/fast
 chmod 700 /var/lib/fast
 chown -R fast:fast /etc/fast
+# Docket-facing aliases: the product is Docket even though the service and
+# binary keep the compatibility name "fast".
+ln -sfn /etc/fast /etc/docket
+ln -sfn /var/lib/fast /var/lib/docket
+ln -sf /usr/local/bin/fast /usr/local/bin/docket
 if command -v systemctl >/dev/null 2>&1; then
+  ln -sf /lib/systemd/system/fast.service /lib/systemd/system/docket.service 2>/dev/null || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   systemctl enable fast >/dev/null 2>&1 || true
 fi
@@ -113,16 +147,32 @@ fi
 exit 0
 EOF
 
-  printf '/etc/fast/config.json\n' > "$pkg/DEBIAN/conffiles"
-  chmod 0755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/prerm" "$bindir/fast"
+  cat > "$pkg/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+rm -f /usr/local/bin/docket /lib/systemd/system/docket.service
+if [ -L /etc/docket ]; then rm -f /etc/docket; fi
+if [ -L /var/lib/docket ]; then rm -f /var/lib/docket; fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0
+EOF
 
-  dpkg-deb --root-owner-group --build "$pkg" "$DIST/fast_${VERSION}_${arch}.deb" >/dev/null
+  printf '/etc/fast/config.json\n' > "$pkg/DEBIAN/conffiles"
+  chmod 0755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/prerm" "$pkg/DEBIAN/postrm" "$bindir/fast"
+
+  dpkg-deb --root-owner-group --build "$pkg" "$DIST/docket-linux-${arch}.deb" >/dev/null
 }
 
 # --------------------------------------------------------------------------
 # Linux AppImage (amd64 only — appimagetool runtime is host-arch)
 # --------------------------------------------------------------------------
 package_appimage() {
+  if [ ! -x "$APPIMAGETOOL" ]; then
+    echo "  skip AppImage: appimagetool not found at $APPIMAGETOOL"
+    return 0
+  fi
   local appdir="$STAGE/appimage"
   local desktop_id="co.ke.tabeza.fast"
   rm -rf "$appdir"
@@ -174,7 +224,7 @@ EOF
   chmod +x "$appdir/AppRun"
 
   ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$appdir" \
-    "$DIST/fast-${VERSION}-x86_64.AppImage" >/dev/null
+    "$DIST/docket-linux-x86_64.AppImage" >/dev/null
 }
 
 # --------------------------------------------------------------------------
@@ -187,10 +237,24 @@ package_tarball() {
   build_binary linux "$arch" "$dir/fast"
   cp "$ROOT/install.sh" "$dir/"
   cp "$ROOT/fast.service" "$dir/"
-  cp "$ROOT/config.json" "$dir/"
+  cat > "$dir/config.json" <<'CFG'
+{
+  "bar_id": "venue-123",
+  "api_key": "",
+  "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
+  "online_parse_enabled": false,
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "192.168.1.100:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "db_path": "/var/lib/docket/docket.db",
+  "template_dir": "/var/lib/docket/templates"
+}
+CFG
   cp "$ROOT/README.md" "$dir/README.txt"
   chmod +x "$dir/fast" "$dir/install.sh"
-  tar -czf "$DIST/fast-linux-$arch.tar.gz" -C "$STAGE/tar-$arch" fast
+  tar -czf "$DIST/docket-linux-$arch.tar.gz" -C "$STAGE/tar-$arch" fast
 }
 
 # --------------------------------------------------------------------------

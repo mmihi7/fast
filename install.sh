@@ -8,7 +8,7 @@ CONFIG_PATH="${2:-./config.json}"
 
 if [ ! -f "$BINARY_PATH" ]; then
     echo "Error: Binary not found at $BINARY_PATH"
-    echo "Usage: $0 <path-to-fast-binary> [path-to-config.json]"
+    echo "Usage: $0 <path-to-docket-binary> [path-to-config.json]"
     exit 1
 fi
 
@@ -30,11 +30,16 @@ chmod 700 /var/lib/fast
 # service user must own that directory too.
 chown -R fast:fast /etc/fast
 
+ln -sfn /etc/fast /etc/docket
+ln -sfn /var/lib/fast /var/lib/docket
+ln -sf /usr/local/bin/fast /usr/local/bin/docket
+
 if [ -f "fast.service" ]; then
     cp fast.service /etc/systemd/system/
+    ln -sf /etc/systemd/system/fast.service /etc/systemd/system/docket.service
     systemctl daemon-reload
     systemctl enable fast
-    echo "Service installed. Start with: systemctl start fast"
+    echo "Service installed. Start with: systemctl start docket"
 fi
 
 echo "Docket installed successfully."

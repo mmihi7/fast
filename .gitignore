@@ -37,3 +37,6 @@ Thumbs.db
 # Config (local overrides only)
 config.json
 test-config.json
+
+# Release artifacts (published on GitHub Releases, not tracked)
+dist/
