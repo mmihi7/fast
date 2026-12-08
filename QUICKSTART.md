@@ -98,9 +98,19 @@ curl http://localhost:8081/receipts/list
 
 Enrolment is the only "learning" step, and it runs at install:
 
+From a source build:
+
 ```bash
 # stop the agent first — both need the capture port
 ./bin/fast enrol -config test-config.json -samples 5
+```
+
+On an installed agent:
+
+```bash
+sudo systemctl stop docket
+docket enrol -config /etc/docket/config.json -samples 5
+sudo systemctl start docket
 ```
 
 Output tells you the format key and whether the venue is:
@@ -122,7 +132,10 @@ ls /dev/usb/lp*          # find the printer device
 sudo ./bin/fast -config usb-config.json
 ```
 
-USB may require root or `lp` group membership.
+USB may require root or `lp` group membership. Raw USB mode is for lab work
+only: the agent holds the device open, which blocks the POS or CUPS from writing
+to it. On a live till use a network printer, or a USB-to-Ethernet print server
+with TCP mode.
 
 ### File mode (safest for testing)
 
@@ -146,7 +159,7 @@ Then write a receipt to the file; the agent picks it up within two seconds.
 
 Two options, in order of preference:
 
-1. **Let the library learn it** — capture samples and run `fast enrol` against
+1. **Let the library learn it** — capture samples and run `docket enrol` against
    a Tabeza that has online parsing enabled. The format is promoted to the
    shared template library and every venue on that POS inherits it.
 2. **Add a template by hand** — edit `internal/format/extract.go` (item-line
@@ -159,13 +172,26 @@ Do not add a model. See `PARSING.md`.
 
 ### Venue (native)
 
+On Debian/Ubuntu, install the release package:
+
+```bash
+sudo dpkg -i docket-linux-arm64.deb   # or docket-linux-amd64.deb
+sudo nano /etc/docket/config.json
+sudo systemctl enable --now docket
+```
+
+From a source build, copy the binary and installer files to the target:
+
 ```bash
 GOOS=linux GOARCH=arm64 make build-linux
-scp bin/fast-linux-arm64 pi@venue:/tmp/
-ssh pi@venue "sudo /tmp/install.sh /tmp/fast-linux-arm64"
-sudo nano /etc/fast/config.json
-sudo systemctl enable --now fast
+scp bin/fast-linux-arm64 install.sh fast.service config.json pi@venue:/tmp/
+ssh pi@venue "cd /tmp && sudo ./install.sh ./fast-linux-arm64 ./config.json"
+ssh pi@venue "sudo nano /etc/docket/config.json"
+ssh pi@venue "sudo systemctl enable --now docket"
 ```
+
+The build output is still named `fast-*`; `install.sh` creates the `docket`
+command, `/etc/docket`, `/var/lib/docket` and `docket.service` aliases.
 
 ### Store gateway (container)
 
