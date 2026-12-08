@@ -35,7 +35,7 @@ It runs beside the till, not as one: any POS that prints, works. The same agent 
 3. At end-of-job, Docket converts printer bytes → text → structured JSON
 4. Result is written to local SQLite queue
 5. Sync worker delivers parsed receipt to the venue's tabeza-staff dashboard
-6. Receipt appears in the POS Alerts tab for staff to assign to customer tabs
+6. Receipt appears in the POS Alerts tab, ready to be sent to a customer tab
 
 ## What Docket Captures
 
@@ -55,7 +55,7 @@ It runs beside the till, not as one: any POS that prints, works. The same agent 
 | `vendor_phone` | Parsed from receipt | Contact number |
 | `vendor_city` | Parsed from receipt | City/town |
 
-Docket is a pure capture-and-forward agent. It never touches customers, loyalty tiers, points, or tab matching. All customer assignment happens in tabeza-staff.
+Docket is a pure capture-and-forward agent. It never touches customers, loyalty tiers, points, or tab matching. All tab matching happens in tabeza-staff.
 
 ## Capture Modes
 
@@ -303,7 +303,7 @@ and **no model runs on the box**:
    same POS format inherits it instantly with zero online calls.
 
 If nothing parses, the receipt is still queued — marked `learning` and sent to
-Tabeza with `parsing_state: "learning"` — so staff see the gap instead of a
+Tabeza with `parsing_state: "learning"` — so the gap is visible instead of a
 silently wrong number. See `PARSING.md` for the full model.
 
 ### Enrolling a new venue
@@ -389,7 +389,7 @@ POS ──> Docket (127.0.0.1:9100) ──> receipt printer (IP:9100)
 - Extra printers: one Docket instance per print path, each on its own
   `listen_addr` and with its own `printer_addr`.
 - Keep a second printer entry in the POS pointing straight at the real printer.
-  If Docket stops, staff switch to that entry.
+  If Docket stops, switch the POS to that entry.
 - Give the printer a static IP or a DHCP reservation.
 
 Resilience:
