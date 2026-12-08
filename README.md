@@ -88,30 +88,25 @@ make build-linux build-windows build-darwin
 
 ## Installation (Linux)
 
-Prebuilt packages are in `dist/` (build them with `scripts/package.sh`).
+Prebuilt packages are published on
+[GitHub Releases](https://github.com/mmihi7/fast/releases/latest):
+
+| Package | Use |
+|---------|-----|
+| `docket-linux-amd64.deb` | Debian / Ubuntu, x86_64 |
+| `docket-linux-arm64.deb` | Debian / Ubuntu, ARM64 (Raspberry Pi) |
 
 ### Debian / Ubuntu (recommended)
 
 ```bash
-sudo dpkg -i fast_0.1.0_amd64.deb   # or _arm64.deb
-sudo systemctl enable --now fast
+sudo dpkg -i docket-linux-amd64.deb   # or docket-linux-arm64.deb
+sudo systemctl enable --now docket
 ```
 
-The package installs the binary to `/usr/local/bin/fast`, the config to
-`/etc/fast/config.json`, and a `fast.service` systemd unit. It creates the
-unprivileged `fast` user and pre-creates `/var/lib/fast`.
-
-### AppImage (portable, no root)
-
-```bash
-chmod +x fast-0.1.0-x86_64.AppImage
-./fast-0.1.0-x86_64.AppImage
-```
-
-Runs as the current user with config/data under `~/.config/fast` and
-`~/.local/share/fast`, serves the web viewer on `http://127.0.0.1:3000`, and
-opens it automatically. Use this for quick trials; use the `.deb` for a
-production venue install (Docket is a system service).
+The package installs the agent as `/usr/local/bin/docket` (a compatibility
+alias of `fast`), the config at `/etc/docket/config.json`, and the
+`docket.service` unit (an alias of the compatibility `fast.service`). The
+offline queue and learned templates live under `/var/lib/docket`.
 
 ### From source
 
@@ -119,15 +114,30 @@ production venue install (Docket is a system service).
 # Build
 make build
 
-# Install binary, service, and directories
+# Install binary, service, aliases and directories
 sudo ./install.sh ./bin/fast ./config.json
 
 # Start
-sudo systemctl start fast
-sudo systemctl enable fast
+sudo systemctl enable --now docket
+```
+
+### AppImage
+
+AppImage builds are not part of the 0.2.0 release. With `appimagetool`
+installed, `scripts/package.sh` produces `dist/docket-linux-x86_64.AppImage` for
+a portable, rootless trial. Use the `.deb` for a production venue install.
+
+### Uninstall
+
+```bash
+sudo systemctl disable --now docket
+sudo dpkg -r docket
 ```
 
 ## Installation (Windows)
+
+Download `docket-windows-amd64.zip` (or `-arm64.zip`) from
+[GitHub Releases](https://github.com/mmihi7/fast/releases/latest) and extract it.
 
 ### Prerequisites
 - [NSSM](https://nssm.cc/download) (Non-Sucking Service Manager) — for running Docket as a Windows service
@@ -135,34 +145,38 @@ sudo systemctl enable fast
 
 ### Install
 
-```powershell
-# Build the Windows binary
-make build-windows
+1. Edit `docket\config.json` (venue ID, cloud endpoint, printer address). See
+   *Configuration* below for the Windows paths.
+2. Open PowerShell **as Administrator** in the extracted `docket` folder:
 
-# Run the installer (as Administrator)
-.\install.ps1 -BinaryPath .\bin\fast-windows-amd64.exe -ConfigPath .\config.json
+```powershell
+.\install.ps1 -BinaryPath .\docket.exe -ConfigPath .\config.json
 ```
 
-### Manual Install
+The installer copies the binary to `C:\Program Files\Docket`, the config to
+`C:\ProgramData\Docket\config.json`, registers the **Docket** service, and
+starts it. The GUI is at `http://localhost:3000`.
+
+### Manual install
 
 ```cmd
 :: Copy binary
-mkdir "C:\Program Files\fast"
-copy bin\fast-windows-amd64.exe "C:\Program Files\fast\fast.exe"
+mkdir "C:\Program Files\Docket"
+copy docket.exe "C:\Program Files\Docket\docket.exe"
 
 :: Create config and data directories
-mkdir C:\ProgramData\fast
+mkdir C:\ProgramData\Docket
 
 :: Copy config
-copy config.json C:\ProgramData\fast\config.json
+copy config.json C:\ProgramData\Docket\config.json
 
 :: Install as a Windows service
-nssm install fast "C:\Program Files\fast\fast.exe" -config "C:\ProgramData\fast\config.json"
-nssm set fast AppDirectory "C:\Program Files\fast"
-nssm set fast AppStdout "C:\ProgramData\fast\stdout.log"
-nssm set fast AppStderr "C:\ProgramData\fast\stderr.log"
-nssm set fast Start SERVICE_AUTO_START
-nssm start fast
+nssm install Docket "C:\Program Files\Docket\docket.exe" -config "C:\ProgramData\Docket\config.json"
+nssm set Docket AppDirectory "C:\Program Files\Docket"
+nssm set Docket AppStdout "C:\ProgramData\Docket\stdout.log"
+nssm set Docket AppStderr "C:\ProgramData\Docket\stderr.log"
+nssm set Docket Start SERVICE_AUTO_START
+nssm start Docket
 
 :: Allow GUI port through firewall
 netsh advfirewall firewall add rule name="Docket GUI" dir=in action=allow protocol=TCP localport=3000
@@ -171,26 +185,24 @@ netsh advfirewall firewall add rule name="Docket GUI" dir=in action=allow protoc
 ### Uninstall
 
 ```cmd
-nssm stop fast
-nssm remove fast confirm
-rmdir /s "C:\Program Files\fast"
-rmdir /s C:\ProgramData\fast
+nssm stop Docket
+nssm remove Docket confirm
+rmdir /s "C:\Program Files\Docket"
+rmdir /s C:\ProgramData\Docket
 ```
 
 ## Configuration
 
 ### Linux
-Create `/etc/fast/config.json`:
 
-### Windows
-Create `C:\ProgramData\fast\config.json`:
+Edit `/etc/docket/config.json` (a symlink to `/etc/fast/config.json`):
 
 ```json
 {
-  "venue_id": "venue-123",
-  "api_key": "your-staff-api-key",
+  "bar_id": "venue-123",
+  "api_key": "",
   "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
-  "online_parse_enabled": true,
+  "online_parse_enabled": false,
   "capture_mode": "tcp",
   "listen_addr": ":9100",
   "printer_addr": "192.168.1.100:9100",
@@ -201,7 +213,8 @@ Create `C:\ProgramData\fast\config.json`:
   "serial_baud": 9600,
   "printer_type": "thermal",
   "printer_code_page": "windows-1252",
-  "db_path": "/var/lib/fast/fast.db",
+  "db_path": "/var/lib/docket/docket.db",
+  "template_dir": "/var/lib/docket/templates",
   "enrolment": {
     "state": "enrolled",
     "format_key": "v1-...",
@@ -212,9 +225,40 @@ Create `C:\ProgramData\fast\config.json`:
 }
 ```
 
-`cloud_endpoint` should point to the venue's tabeza-staff instance: `https://<venue-domain>/api/printer/relay`.
+### Windows
 
-### USB Mode Example
+Edit `C:\ProgramData\Docket\config.json`:
+
+```json
+{
+  "bar_id": "venue-123",
+  "api_key": "",
+  "cloud_endpoint": "https://tabeza.co.ke/api/printer/relay",
+  "online_parse_enabled": false,
+  "capture_mode": "tcp",
+  "listen_addr": ":9100",
+  "printer_addr": "192.168.1.100:9100",
+  "printer_type": "thermal",
+  "printer_code_page": "windows-1252",
+  "db_path": "C:\\ProgramData\\Docket\\docket.db",
+  "template_dir": "C:\\ProgramData\\Docket\\templates"
+}
+```
+
+`cloud_endpoint` should point to the venue's tabeza-staff instance:
+`https://<venue-domain>/api/printer/relay`. `bar_id` is the venue ID shown in
+Tabeza under **Settings → Printer**.
+
+### Capture modes
+
+| Mode | Config | Notes |
+|------|--------|-------|
+| `tcp` | `listen_addr`, `printer_addr` | Recommended. The POS prints to Docket; Docket forwards to the printer. Empty `printer_addr` is capture-only. |
+| `file` | `file_path` | Testing and watch-folder setups. |
+| `serial` | `serial_port`, `serial_baud` | Linux only. |
+| `usb` | `usb_device`, `usb_forward` | Linux only and **not safe on a live till**: the agent holds the device open, which blocks the POS/CUPS from writing to it. Use a USB-to-Ethernet print server with TCP mode instead. |
+
+### USB Mode Example (lab only)
 
 ```json
 {
@@ -243,7 +287,7 @@ Docket extracts a structured receipt (items, quantities, totals, receipt number,
 date) so it can be delivered to the authenticated customer. Parsing is a ladder,
 and **no model runs on the box**:
 
-0. **Install-time enrolment** — `fast enrol` captures a handful of real
+0. **Install-time enrolment** — `docket enrol` captures a handful of real
    receipts, derives this venue's format key, and stores a small profile. That is
    the only "learning" step, and it stores a template reference, not weights.
 1. **Local template engine (free, instant)** — Docket detects the receipt's
@@ -266,7 +310,7 @@ silently wrong number. See `PARSING.md` for the full model.
 
 ```bash
 # stop the agent first: both need the capture port
-fast enrol -config /etc/fast/config.json -samples 5
+docket enrol -config /etc/docket/config.json -samples 5
 ```
 
 The command prints each captured format, writes `enrolment` into the config, and
@@ -299,7 +343,7 @@ pieces:
      "listen_addr": ":9100",
      "printer_addr": "192.168.1.100:9100",
      "printer_type": "thermal",
-     "db_path": "/var/lib/fast/fast.db"
+     "db_path": "/var/lib/docket/docket.db"
    }
    ```
 
@@ -319,7 +363,7 @@ One binary, three shapes. Pick the one that matches the site:
 
 | Shape | Runs on | Capture | Typical use |
 |---|---|---|---|
-| Native installer | the till PC (Windows/Linux) | TCP proxy, USB, serial, file | hospitality venues |
+| Native installer | the till PC (Windows/Linux) | TCP proxy (recommended), file; USB/serial on Linux only | hospitality venues |
 | Store gateway container | one Linux box or VM per store | TCP capture-only | supermarkets, many tills |
 | Relay container | Fly/VPS | n/a | standalone mode, no Tabeza |
 
@@ -374,7 +418,7 @@ Containers are configured with `DOCKET_*` variables; a config file is optional.
 | `DOCKET_DB_PATH` | SQLite path, default `/data/fast.db` in the image |
 | `DOCKET_ONLINE_PARSE_ENABLED` | `true`/\`false\` |
 | `DOCKET_STANDALONE` / `DOCKET_RELAY_ENDPOINT` | standalone mode |
-| `DOCKET_CONFIG` | config file path, default `/etc/fast/config.json` |
+| `DOCKET_CONFIG` | config file path, default `/etc/fast/config.json` (the Docket package exposes it at `/etc/docket/config.json`) |
 
 ## Web GUI
 
