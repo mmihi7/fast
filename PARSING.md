@@ -29,7 +29,7 @@ to run ten thousand times.
 ## What `fast enrol` does
 
 ```bash
-fast enrol -config /etc/fast/config.json -samples 5
+docket enrol -config /etc/docket/config.json -samples 5
 ```
 
 1. Captures N real receipts in the configured capture mode.
