@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -27,7 +28,6 @@ type Syncer struct {
 	apiKey            string
 	version           string
 	batchSize         int
-	maxRetries        int
 	interval          time.Duration
 	log               *logger.Logger
 	stop              chan struct{}
@@ -65,7 +65,6 @@ func New(q *queue.Queue, endpoint, apiKey, deviceID, barID, version string, log 
 		apiKey:            apiKey,
 		version:           version,
 		batchSize:         50,
-		maxRetries:        5,
 		interval:          30 * time.Second,
 		log:               log,
 		stop:              make(chan struct{}),
@@ -114,7 +113,7 @@ func (s *Syncer) tick() {
 				"receipt_id": r.ID,
 				"error":      err.Error(),
 			})
-			if qerr := s.queue.MarkFailed(ctx, r.ID, err.Error(), s.maxRetries); qerr != nil {
+			if qerr := s.queue.MarkFailed(ctx, r.ID, err.Error(), !isRetryable(err)); qerr != nil {
 				s.log.Error("syncer: mark failed", map[string]interface{}{"error": qerr.Error()})
 			}
 			continue
@@ -123,6 +122,25 @@ func (s *Syncer) tick() {
 			s.log.Error("syncer: mark synced", map[string]interface{}{"error": err.Error()})
 		}
 	}
+}
+
+// uploadError distinguishes a transient upload failure (network, timeout, 5xx)
+// from a permanent one (4xx, malformed payload). Transient failures must stay
+// queued: a venue offline for hours has to sync its backlog when it returns.
+type uploadError struct {
+	err       error
+	retryable bool
+}
+
+func (e *uploadError) Error() string { return e.err.Error() }
+func (e *uploadError) Unwrap() error { return e.err }
+
+func isRetryable(err error) bool {
+	var ue *uploadError
+	if errors.As(err, &ue) {
+		return ue.retryable
+	}
+	return true
 }
 
 // ParsedItem matches the parser's Item output (camelCase, sent to relay).
@@ -232,12 +250,12 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal payload: %w", err)
+		return &uploadError{err: fmt.Errorf("marshal payload: %w", err), retryable: false}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", s.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return &uploadError{err: err, retryable: false}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if s.apiKey != "" {
@@ -246,15 +264,20 @@ func (s *Syncer) uploadOne(ctx context.Context, r queue.Receipt) error {
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return err
+		return &uploadError{err: err, retryable: true}
 	}
 	defer resp.Body.Close()
 
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusCreated:
 		return nil
+	case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests:
+		return &uploadError{err: fmt.Errorf("server returned %d", resp.StatusCode), retryable: true}
 	default:
-		return fmt.Errorf("server returned %d", resp.StatusCode)
+		return &uploadError{
+			err:       fmt.Errorf("server returned %d", resp.StatusCode),
+			retryable: resp.StatusCode >= 500,
+		}
 	}
 }
 

@@ -284,11 +284,18 @@ func (q *Queue) RawRetainedCount(ctx context.Context) (int64, error) {
 }
 
 // MarkFailed increments retry count and optionally moves to review.
-func (q *Queue) MarkFailed(ctx context.Context, id int64, errMsg string, maxRetries int) error {
+// MarkFailed records a failed upload. A transient failure (offline venue,
+// 5xx, timeout) stays pending so the backlog drains when the connection
+// returns. A permanent failure (4xx, malformed payload) goes to review
+// immediately instead of retrying forever.
+func (q *Queue) MarkFailed(ctx context.Context, id int64, errMsg string, permanent bool) error {
+	status := "pending"
+	if permanent {
+		status = "review"
+	}
 	_, err := q.db.ExecContext(ctx,
-		`UPDATE receipts SET retry_count = retry_count + 1, last_error = ?,
-		 sync_status = CASE WHEN retry_count + 1 >= ? THEN 'review' ELSE 'pending' END
-		 WHERE id = ?`, errMsg, maxRetries, id)
+		`UPDATE receipts SET retry_count = retry_count + 1, last_error = ?, sync_status = ?
+		 WHERE id = ?`, errMsg, status, id)
 	return err
 }
 

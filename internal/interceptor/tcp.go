@@ -86,7 +86,14 @@ func (i *TCPInterceptor) handleConn(posConn net.Conn) {
 
 	printerConn, err := net.DialTimeout("tcp", i.printerAddr, 5*time.Second)
 	if err != nil {
-		io.Copy(io.Discard, posConn)
+		// The printer is unreachable, so this job cannot print — but the venue
+		// should still see the receipt in Tabeza. Drain and capture it so the
+		// data survives; staff can switch the POS to its fallback printer entry.
+		var captured bytes.Buffer
+		io.Copy(&captured, posConn)
+		if i.handler != nil && captured.Len() > 0 {
+			i.handler(captured.Bytes())
+		}
 		return
 	}
 	defer printerConn.Close()

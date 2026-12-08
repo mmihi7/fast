@@ -71,6 +71,10 @@ if (-not $nssm) {
     nssm set Docket AppStdout "$DataDir\stdout.log"
     nssm set Docket AppStderr "$DataDir\stderr.log"
     nssm set Docket Start SERVICE_AUTO_START
+    # Restart on crash, and on boot (Start above). NSSM defaults to Restart, but
+    # be explicit: Docket sits in the print path.
+    nssm set Docket AppExit Default Restart
+    nssm set Docket AppRestartDelay 5000
 
     Write-Host "Starting Docket service..." -ForegroundColor Gray
     nssm start Docket

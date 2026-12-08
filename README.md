@@ -375,6 +375,34 @@ the agent could neither read the printer nor be discovered on the LAN. Door-to-d
 support cost would dwarf any packaging benefit. Use the native binary
 (`install.ps1` / `install.sh`).
 
+### Network POS (default)
+
+Run one agent per **print path**, on the POS computer, in front of the receipt
+printer:
+
+```text
+POS ──> Docket (127.0.0.1:9100) ──> receipt printer (IP:9100)
+```
+
+- Capture only the printers whose output Tabeza uses. A kitchen or bar printer
+  can stay direct.
+- Extra printers: one Docket instance per print path, each on its own
+  `listen_addr` and with its own `printer_addr`.
+- Keep a second printer entry in the POS pointing straight at the real printer.
+  If Docket stops, staff switch to that entry.
+- Give the printer a static IP or a DHCP reservation.
+
+Resilience:
+
+- Forwarding is local, so an internet or Tabeza outage does not stop printing.
+- Uploads queue in SQLite. Transient failures (offline, timeout, 5xx) stay
+  `pending` and retry until they succeed; permanent 4xx failures move to
+  `review` for an operator.
+- The Linux unit is `Restart=always` and enabled at boot; the Windows service
+  auto-starts and restarts on exit.
+- If the printer is unreachable, the receipt is still captured and queued for
+  Tabeza — paper cannot print, but the bill is not lost.
+
 ### Store gateway
 
 One container per store. Tills send a copy of each print job to `:9100` and the
