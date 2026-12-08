@@ -1,7 +1,9 @@
 # Parsing model
 
-Docket ships **no model**. The agent is a single static Go binary
-(`CGO_ENABLED=0`), so a venue install is a download, not a runtime.
+Docket is AI-driven in one place: an unknown POS layout is learned once, then
+the agent executes the learned template locally. It ships **no model**. The agent
+is a single static Go binary (`CGO_ENABLED=0`), so a venue install is a download,
+not a runtime.
 
 The binary is still named `fast` (repo/module compatibility); the product is
 Docket, so commands below read `fast enrol`.

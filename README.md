@@ -1,6 +1,6 @@
 # Docket — Receipt Capture Agent
 
-Docket is a local network agent that captures receipt data from POS printer traffic, itemises it locally, and delivers structured JSON to the venue's tabeza-staff dashboard — without any cooperation from the POS vendor.
+Docket is AI-driven receipt capture that runs locally. An unknown POS layout is learned once, then the learned template reads every receipt on the device and delivers structured JSON to the venue's tabeza-staff dashboard — without any cooperation from the POS vendor.
 
 It runs beside the till, not as one: any POS that prints, works. The same agent serves hospitality venues and multi-till supermarkets.
 
@@ -11,7 +11,8 @@ It runs beside the till, not as one: any POS that prints, works. The same agent 
 - **Multiple capture modes**: TCP proxy, USB device, serial port, or file-based (for testing)
 - **Multi-protocol support**: ESC/POS (thermal) and ESC/P2 (Epson inkjet)
 - **Offline-first**: SQLite WAL-mode queue with automatic sync to tabeza-staff
-- **Deterministic parsing**: a template engine for known POS formats, plus an install-time enrolment step for new ones — **no model, no runtime, no weights on the box**
+- **AI-driven format learning**: an unknown POS layout is learned once, then parsed by a local template — **no model on the box**
+- **Deterministic execution on the box**: the learned template engine handles every receipt — no model runtime, no weights, no model download
 - **Honest learning state**: an unparsed format is queued and shown as *learning*, never guessed
 - **Web GUI**: Built-in receipt viewer at `http://host:3000`
 - **Zero POS cooperation**: Works at the network/device layer
@@ -284,8 +285,9 @@ Tabeza under **Settings → Printer**.
 ## Receipt Parsing & Format Templates
 
 Docket extracts a structured receipt (items, quantities, totals, receipt number,
-date) so it can be delivered to the authenticated customer. Parsing is a ladder,
-and **no model runs on the box**:
+date) so it can be delivered to the authenticated customer. Parsing is a ladder.
+AI is used once to learn an unknown layout; the learned template then runs
+locally, so **no model runs on the box**:
 
 0. **Install-time enrolment** — `docket enrol` captures a handful of real
    receipts, derives this venue's format key, and stores a small profile. That is
@@ -493,6 +495,7 @@ Features:
 - Go 1.22+
 - SQLite (embedded via modernc.org/sqlite — no CGO or system libsqlite needed)
 - systemd (for service management on Linux) or Docker (gateway/relay shapes)
+- AI-driven format learning happens once; the learned template runs locally
 - Nothing else: **no model runtime, no Ollama, no model download**
 
 ## License

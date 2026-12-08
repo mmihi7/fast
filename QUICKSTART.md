@@ -4,6 +4,7 @@
 
 - Go 1.22+
 - Docker + Docker Compose (optional — only for the container shapes)
+- AI-driven format learning happens once; the learned template runs locally
 - No model runtime, no Ollama, no model download
 
 ## 1. Build
