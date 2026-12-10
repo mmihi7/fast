@@ -214,6 +214,7 @@ Edit `/etc/docket/config.json` (a symlink to `/etc/fast/config.json`):
   "serial_baud": 9600,
   "printer_type": "thermal",
   "printer_code_page": "windows-1252",
+  "cups_queue": "",
   "db_path": "/var/lib/docket/docket.db",
   "template_dir": "/var/lib/docket/templates",
   "enrolment": {
@@ -241,6 +242,7 @@ Edit `C:\ProgramData\Docket\config.json`:
   "printer_addr": "192.168.1.100:9100",
   "printer_type": "thermal",
   "printer_code_page": "windows-1252",
+  "cups_queue": "",
   "db_path": "C:\\ProgramData\\Docket\\docket.db",
   "template_dir": "C:\\ProgramData\\Docket\\templates"
 }
@@ -258,6 +260,18 @@ Tabeza under **Settings → Printer**.
 | `file` | `file_path` | Testing and watch-folder setups. |
 | `serial` | `serial_port`, `serial_baud` | Linux only. |
 | `usb` | `usb_device`, `usb_forward` | Linux only and **not safe on a live till**: the agent holds the device open, which blocks the POS/CUPS from writing to it. Use a USB-to-Ethernet print server with TCP mode instead. |
+
+`cups_queue` makes `/api/printer-check` truthful when the printer sits behind a
+local CUPS bridge (an inkjet stand-in, or a USB printer shared by the host). The
+bridge socket accepts connections whether or not the printer is plugged in, so a
+successful dial proves nothing; with `cups_queue` set, the check asks
+`lpstat -p <queue>` and reports the real state, including CUPS' reason
+(`Unplugged or turned off`). A loopback `printer_addr` is treated as a bridge
+even without the setting: the check falls back to the default CUPS destination.
+CUPS defaults are per user, so the service account can resolve a different queue
+than your shell — pin `cups_queue` to the queue the bridge actually prints
+through when more than one queue targets the same printer. Where `lpstat` is
+absent (the distroless image), the check keeps the TCP dial.
 
 ### USB Mode Example (lab only)
 
@@ -489,6 +503,7 @@ Features:
 | `/` | GET | Web GUI (receipt viewer) |
 | `/api/status` | GET | Queue stats |
 | `/api/receipts` | GET | List all receipts |
+| `/api/printer-check` | GET | Agent alive + real printer state (CUPS queue when `cups_queue` is set, otherwise a TCP dial) |
 
 ## Requirements
 

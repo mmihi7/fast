@@ -15,9 +15,13 @@ var (
 	nameQtyAmountRe = regexp.MustCompile(`^(.+?)\s+(\d+)\s+([\d,]+)$`)
 	// "2 x Beef Samosa .... 180".
 	qtyXNameAmountRe = regexp.MustCompile(`^(\d+)\s*[x×]\s*(.+?)\.{2,}\s*([\d,]+)$`)
+	// "1x Cappuccino              250.00" — the same qty-x shape but column
+	// aligned instead of dot-led. Two or more spaces before the amount keep
+	// prose like "2 x Beef Samosa 180" (single spaces) out of this pattern.
+	qtyXNameSpaceAmountRe = regexp.MustCompile(`^(\d+)\s*[x×]\s*(.+?)\s{2,}([\d,]+(?:\.\d{2})?)$`)
 
-	receiptNoRe = regexp.MustCompile(`(?i)\b(receipt|invoice)\s*(?:no\.?|#|number)?\s*[:]?\s*([A-Za-z0-9\-]+)`)
-	dateRe      = regexp.MustCompile(`(?i)\bdate\s*:?\s*(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{1,2}[- ][A-Za-z]{3}[- ]\d{2,4}|\d{1,2}\s+[A-Za-z]{3}\s+\d{4})`)
+	receiptNoRe      = regexp.MustCompile(`(?i)\b(receipt|invoice)\s*(?:no\.?|#|number)?\s*[:]?\s*([A-Za-z0-9\-]+)`)
+	dateRe           = regexp.MustCompile(`(?i)\bdate\s*:?\s*(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}|\d{1,2}[- ][A-Za-z]{3}[- ]\d{2,4}|\d{1,2}\s+[A-Za-z]{3}\s+\d{4})`)
 	standaloneDateRe = regexp.MustCompile(`^(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4})`)
 )
 
@@ -93,6 +97,9 @@ func matchItem(line string, kind ItemKind) (Item, bool) {
 
 	case ItemQtyXNameAmount:
 		m := qtyXNameAmountRe.FindStringSubmatch(line)
+		if m == nil {
+			m = qtyXNameSpaceAmountRe.FindStringSubmatch(line)
+		}
 		if m == nil {
 			return Item{}, false
 		}

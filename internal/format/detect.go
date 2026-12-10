@@ -137,7 +137,7 @@ func detectItemKind(columnSig string, lines []string) ItemKind {
 
 func hasQtyXPattern(lines []string) bool {
 	for _, line := range lines {
-		if qtyXNameAmountRe.MatchString(line) {
+		if qtyXNameAmountRe.MatchString(line) || qtyXNameSpaceAmountRe.MatchString(line) {
 			return true
 		}
 	}
@@ -171,8 +171,8 @@ func detectTotal(lines []string) (TotalStyle, float64, bool, float64) {
 }
 
 var (
-	subtotalRe     = regexp.MustCompile(`(?i)^\s*subtotal[\s:.]*([\d,]+(?:\.\d{2})?)`)
+	subtotalRe      = regexp.MustCompile(`(?i)^\s*subtotal[\s:.]*([\d,]+(?:\.\d{2})?)`)
 	totalColonKesRe = regexp.MustCompile(`(?i)\btotal\s*:\s*kes?\s*([\d,]+(?:\.\d{2})?)`)
-	totalKshRe     = regexp.MustCompile(`(?i)\btotal\s*ksh\s*[.\s]*([\d,]+(?:\.\d{2})?)`)
-	totalBareRe    = regexp.MustCompile(`(?i)^\s*total\s+([\d,]+(?:\.\d{2})?)\s*$`)
+	totalKshRe      = regexp.MustCompile(`(?i)\btotal\s*ksh\s*[.\s]*([\d,]+(?:\.\d{2})?)`)
+	totalBareRe     = regexp.MustCompile(`(?i)^\s*total\s+([\d,]+(?:\.\d{2})?)\s*$`)
 )

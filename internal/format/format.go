@@ -33,7 +33,8 @@ const (
 	// line-total amount).
 	ItemNameQtyAmount ItemKind = "name-qty-amount"
 	// ItemQtyXNameAmount — "2 x Beef Samosa .... 180" (qty, "x" marker, dotted
-	// name, line-total amount).
+	// name, line-total amount), or the column-aligned form without dots
+	// ("1x Cappuccino              250.00").
 	ItemQtyXNameAmount ItemKind = "qty-x-name-amount"
 	// ItemUnknown — no recognized item layout.
 	ItemUnknown ItemKind = "unknown"

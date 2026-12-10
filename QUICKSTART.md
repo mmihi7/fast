@@ -156,6 +156,23 @@ EOF
 
 Then write a receipt to the file; the agent picks it up within two seconds.
 
+### Sending a receipt to a running agent (TCP)
+
+With `capture_mode: tcp`, the agent reads a job from `listen_addr` and forwards
+it to `printer_addr`. Pipe a plain-text receipt in and close the connection so
+Docket sees the end of the job:
+
+```bash
+nc -N 127.0.0.1 9101 < demo-receipt.txt
+```
+
+The receipt appears at `http://localhost:3000` and syncs to Tabeza. Send text:
+raw ESC/POS piped into a CUPS bridge renders as control characters.
+
+Check the printer itself with `curl http://localhost:3000/api/printer-check` —
+with `cups_queue` set it reports the CUPS queue state, not just whether the
+bridge socket is open.
+
 ## 8. Adding a POS format
 
 Two options, in order of preference:

@@ -65,6 +65,12 @@ type Config struct {
 	PrinterType     string      `json:"printer_type"`
 	PrinterCodePage string      `json:"printer_code_page"`
 
+	// CUPSQueue is the local CUPS destination behind a print bridge. When set,
+	// /api/printer-check asks CUPS for the queue's state instead of dialling
+	// printer_addr: the bridge socket stays open even when the printer is
+	// unplugged, so a successful dial proves nothing about paper.
+	CUPSQueue string `json:"cups_queue"`
+
 	// Install-time format learning (see Enrolment).
 	Enrolment Enrolment `json:"enrolment"`
 
@@ -104,6 +110,7 @@ func Default() *Config {
 		SerialBaud:      9600,
 		PrinterType:     "thermal",
 		PrinterCodePage: "windows-1252",
+		CUPSQueue:       "",
 		Enrolment:       Enrolment{State: StateUnknown},
 		RetainRawBytes:  true,
 		RetainRawDays:   30,
@@ -161,6 +168,7 @@ func applyEnv(c *Config) {
 	envInt("SERIAL_BAUD", &c.SerialBaud)
 	envStr("PRINTER_TYPE", &c.PrinterType)
 	envStr("PRINTER_CODE_PAGE", &c.PrinterCodePage)
+	envStr("CUPS_QUEUE", &c.CUPSQueue)
 
 	envBool("STANDALONE", &c.Standalone)
 	envStr("RELAY_ENDPOINT", &c.RelayEndpoint)
