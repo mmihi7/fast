@@ -116,15 +116,44 @@ func (i *TCPInterceptor) handleConn(posConn net.Conn) {
 	}()
 
 	// Mirror any printer->POS bytes (status/ack) best-effort; never block on it.
+	mirrorDone := make(chan struct{})
 	go func() {
+		defer close(mirrorDone)
 		io.Copy(posConn, printerConn)
 	}()
 
 	<-done
 
+	// A loopback printer address is not a printer: it is a local bridge that
+	// rasterises the job and then submits it to CUPS. Closing the connection
+	// here kills that process before it can print. Wait for the bridge to close
+	// its side (bounded, so a hung bridge cannot pin the connection forever).
+	// A LAN/USB printer address keeps the old behaviour: EOF on the POS side is
+	// the end of the job and the printer never needs time to reply.
+	if isLoopbackAddr(i.printerAddr) {
+		select {
+		case <-mirrorDone:
+		case <-time.After(30 * time.Second):
+		}
+	}
+
 	if i.handler != nil && captured.Len() > 0 {
 		i.handler(captured.Bytes())
 	}
+}
+
+// isLoopbackAddr reports whether host:port points at this machine. A loopback
+// printer address is a local print bridge (CUPS), not a network printer.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Stop shuts down the interceptor gracefully.

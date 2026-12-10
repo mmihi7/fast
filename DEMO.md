@@ -49,15 +49,34 @@ On your phone (same WiFi): `http://192.168.1.45:3000`
 
 ---
 
-## Production: CUPS Backend
+## Production: a CUPS inkjet (Epson L3210 and similar)
 
-For real venues, install the CUPS backend so Docket captures automatically:
+A POS that prints straight to a CUPS inkjet by queue name bypasses Docket, so
+Tabeza sees nothing. Raw ESC/P2 text sent through the vendor driver can also
+come out blank. Use `scripts/install-docket-cups.sh` to put Docket in front of
+the existing queue and print through a real driver queue:
 
 ```bash
-sudo cp fast-cups-backend /usr/lib/cups/backend/fast-capture
-sudo chmod 755 /usr/lib/cups/backend/fast-capture
-sudo lpadmin -p FastCapture -E -v fast-capture:/dev/null -m raw
-sudo lpadmin -d FastCapture
+cd fast
+sudo bash scripts/install-docket-cups.sh ./bin/fast
 ```
 
-Now every print job is captured before reaching the printer.
+The resulting path is:
+
+```
+POS -> Tabeza-Docket / L3210 (raw) -> Docket :9101 -> bridge :9102 -> Epson (vendor driver)
+```
+
+`Tabeza-Docket` and `L3210` both point at Docket, so either queue captures. Staff
+printing from an app should choose **Tabeza-Docket**; `Epson` and `L3210-Series`
+are the direct queues and bypass Docket.
+
+The bridge renders text/ESC/P2/ESC/POS and PDF/PostScript/image jobs to a PDF
+page before printing. The Epson L3210 driver prints blank when it receives a
+PNG directly (`imagetoraster`), but prints the same page correctly when it is
+wrapped in PDF. Follow `/run/docket/bridge.log` and `http://localhost:3000`
+when testing.
+
+The old `fast-cups-backend` is retired: it copied jobs to a spool directory but
+never fed Docket, and forwarding to the default queue could recurse into the
+capture queue itself.
