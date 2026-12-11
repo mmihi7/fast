@@ -166,7 +166,7 @@ func main() {
 	})
 
 	if !cfg.Standalone {
-		sync := syncer.New(q, cfg.CloudEndpoint, cfg.APIKey, devID, cfg.BarID, version, log)
+		sync := syncer.New(q, cfg, cfg.CloudEndpoint, cfg.APIKey, devID, cfg.BarID, version, log)
 		// Seed from the persisted enrolment so the first heartbeat already tells
 		// Tabeza which format this box is on; captures then keep it current.
 		sync.SetFormatKey(cfg.Enrolment.FormatKey)

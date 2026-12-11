@@ -71,6 +71,11 @@ POS -> Tabeza-Docket / L3210 (raw) -> Docket :9101 -> bridge :9102 -> Epson (ven
 printing from an app should choose **Tabeza-Docket**; `Epson` and `L3210-Series`
 are the direct queues and bypass Docket.
 
+The installer sets `cups_queue` to `Epson` so the agent's heartbeat reports the
+real printer state. Without that, the status check asks CUPS about `L3210` or
+`Tabeza-Docket` — queues that always accept jobs — and a disconnected printer
+looks connected.
+
 The bridge renders text/ESC/P2/ESC/POS and PDF/PostScript/image jobs to a PDF
 page before printing. The Epson L3210 driver prints blank when it receives a
 PNG directly (`imagetoraster`), but prints the same page correctly when it is

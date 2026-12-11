@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -161,6 +162,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"printer_addr":   c.PrinterAddr,
 			"capture_mode":   string(c.CaptureMode),
 			"cloud_endpoint": c.CloudEndpoint,
+			"cups_queue":     c.CUPSQueue,
+			"printer_type":   c.PrinterType,
 			"enrolment":      c.Enrolment,
 			"db_path":        c.DBPath,
 		})
@@ -179,6 +182,12 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			if v, ok := updates["cloud_endpoint"].(string); ok {
 				c.CloudEndpoint = v
+			}
+			// The real printer queue behind a local CUPS bridge. Without this,
+			// printer-check may inspect the capture queue and report "ready"
+			// while the physical printer is unplugged.
+			if v, ok := updates["cups_queue"].(string); ok {
+				c.CUPSQueue = strings.TrimSpace(v)
 			}
 			// Allow an operator (or an installer) to reset learning after a POS
 			// swap, without hand-editing config.json.

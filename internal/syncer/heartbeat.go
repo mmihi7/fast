@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/tabeza/fast/internal/printercheck"
 )
 
 // sendHeartbeat pings tabeza-staff's heartbeat endpoint to update printer_drivers.
@@ -15,12 +17,28 @@ import (
 func (s *Syncer) sendHeartbeat(ctx context.Context) error {
 	heartbeatEndpoint := s.heartbeatEndpoint
 
+	// Installed is not connected. Report what the printer is actually doing so
+	// the dashboard never shows "connected" for an unplugged printer just
+	// because the agent process is still running.
+	status := "online"
 	payload := map[string]interface{}{
 		"barId":     s.barID,
 		"driverId":  s.deviceID,
 		"version":   s.version,
-		"status":    "online",
+		"status":    status,
 		"formatKey": s.currentFormatKey(),
+	}
+	if s.cfg != nil {
+		health := printercheck.Check(ctx, s.cfg.Get())
+		if !health.OK {
+			status = "error"
+		}
+		payload["status"] = status
+		payload["printerOk"] = health.OK
+		payload["printerDetail"] = health.Detail
+		payload["printerCheck"] = health.Check
+		payload["printerQueue"] = health.Queue
+		payload["captureMode"] = health.CaptureMode
 	}
 
 	body, err := json.Marshal(payload)

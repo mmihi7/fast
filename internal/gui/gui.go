@@ -4,17 +4,13 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"os"
-	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/tabeza/fast/internal/config"
 	"github.com/tabeza/fast/internal/logger"
+	"github.com/tabeza/fast/internal/printercheck"
 	"github.com/tabeza/fast/internal/queue"
 	"github.com/tabeza/fast/internal/standalone"
 )
@@ -125,73 +121,19 @@ func (s *Server) handlePrinterCheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	res := printercheck.Check(ctx, c)
+
 	result := map[string]interface{}{
 		"fast_alive":   true,
-		"capture_mode": string(c.CaptureMode),
-		"printer_ok":   false,
-		"detail":       "",
+		"capture_mode": res.CaptureMode,
+		"printer_ok":   res.OK,
+		"detail":       res.Detail,
 	}
-
-	switch c.CaptureMode {
-	case config.ModeTCP:
-		// A CUPS queue behind a local bridge is the honest check. The bridge
-		// socket answers whether or not the printer is plugged in, so dialling
-		// it only proves the bridge is running. Ask CUPS for the queue state
-		// instead; dial only when there is no queue to ask (a network printer,
-		// or a container image without lpstat).
-		if queue := resolveCUPSQueue(&c); queue != "" {
-			ok, detail, err := checkCUPSQueue(ctx, queue)
-			if err == nil {
-				result["check"] = "cups"
-				result["queue"] = queue
-				result["printer_ok"] = ok
-				result["detail"] = detail
-				break
-			}
-			if strings.TrimSpace(c.CUPSQueue) != "" {
-				// Explicitly configured: never fall back to a dial that cannot
-				// prove anything about paper.
-				result["check"] = "cups"
-				result["queue"] = queue
-				result["detail"] = fmt.Sprintf("Cannot query CUPS queue %s: %v", queue, err)
-				break
-			}
-		}
-
-		// Try to dial the printer address
-		conn, err := net.DialTimeout("tcp", c.PrinterAddr, 2*time.Second)
-		if err != nil {
-			result["detail"] = fmt.Sprintf("Cannot reach printer at %s: %v", c.PrinterAddr, err)
-		} else {
-			conn.Close()
-			result["printer_ok"] = true
-			result["detail"] = fmt.Sprintf("Printer reachable at %s", c.PrinterAddr)
-		}
-
-	case config.ModeUSB:
-		if _, err := os.Stat(c.USBDevice); err != nil {
-			result["detail"] = fmt.Sprintf("USB device not found: %s", c.USBDevice)
-		} else {
-			result["printer_ok"] = true
-			result["detail"] = fmt.Sprintf("USB device present: %s", c.USBDevice)
-		}
-
-	case config.ModeSerial:
-		if _, err := os.Stat(c.SerialPort); err != nil {
-			result["detail"] = fmt.Sprintf("Serial port not found: %s", c.SerialPort)
-		} else {
-			result["printer_ok"] = true
-			result["detail"] = fmt.Sprintf("Serial port present: %s", c.SerialPort)
-		}
-
-	case config.ModeFile:
-		if _, err := os.Stat(c.FilePath); os.IsNotExist(err) {
-			result["detail"] = fmt.Sprintf("File path configured: %s (file does not exist yet)", c.FilePath)
-		} else {
-			result["detail"] = fmt.Sprintf("File path configured: %s", c.FilePath)
-		}
-		// File mode always reports ok — it's a testing mode
-		result["printer_ok"] = true
+	if res.Check != "" {
+		result["check"] = res.Check
+	}
+	if res.Queue != "" {
+		result["queue"] = res.Queue
 	}
 
 	writeJSON(w, result)
@@ -272,114 +214,4 @@ func (s *Server) Stop(ctx context.Context) error {
 func writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
-}
-
-// resolveCUPSQueue returns the CUPS destination printer-check should inspect.
-// An explicit cups_queue always wins. Otherwise a loopback printer_addr is a
-// local print bridge, never the printer itself, so the default CUPS
-// destination is the only thing that knows whether paper can come out.
-func resolveCUPSQueue(c *config.Config) string {
-	if q := strings.TrimSpace(c.CUPSQueue); q != "" {
-		return q
-	}
-	if c.CaptureMode != config.ModeTCP || !isLoopbackAddr(c.PrinterAddr) {
-		return ""
-	}
-	return defaultCUPSQueue()
-}
-
-func isLoopbackAddr(addr string) bool {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
-	if err != nil {
-		host = strings.TrimSpace(addr)
-	}
-	host = strings.ToLower(strings.Trim(host, "[]"))
-	if host == "" {
-		return false
-	}
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-// defaultCUPSQueue reads "lpstat -d". Empty when CUPS has no default or lpstat
-// is not installed (distroless containers).
-func defaultCUPSQueue() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	out, err := exec.CommandContext(ctx, "lpstat", "-d").Output()
-	if err != nil {
-		return ""
-	}
-	const prefix = "system default destination:"
-	line := strings.TrimSpace(string(out))
-	if !strings.HasPrefix(line, prefix) {
-		return ""
-	}
-	return strings.TrimSpace(strings.TrimPrefix(line, prefix))
-}
-
-// checkCUPSQueue asks lpstat for one queue's state. lpstat exits 0 even when a
-// queue is disabled, so the output text is the signal, not the status code.
-func checkCUPSQueue(ctx context.Context, queue string) (bool, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	out, err := exec.CommandContext(ctx, "lpstat", "-p", queue).CombinedOutput()
-	if errors.Is(err, exec.ErrNotFound) {
-		return false, "", err
-	}
-	text := string(out)
-	if err != nil && strings.TrimSpace(text) == "" {
-		return false, fmt.Sprintf("lpstat failed: %v", err), nil
-	}
-	ok, detail := parseLpstatPrinter(text, queue)
-	return ok, detail, nil
-}
-
-// parseLpstatPrinter turns "lpstat -p <queue>" output into a verdict. Kept pure
-// so it can be tested without a CUPS server.
-func parseLpstatPrinter(out, queue string) (bool, string) {
-	text := strings.TrimSpace(out)
-	lower := strings.ToLower(text)
-
-	switch {
-	case text == "":
-		return false, fmt.Sprintf("CUPS queue %s reported no state", queue)
-	case strings.Contains(lower, "invalid destination"),
-		strings.Contains(lower, "unknown destination"),
-		strings.Contains(lower, "not found"):
-		return false, fmt.Sprintf("CUPS queue %s not found", queue)
-	case strings.Contains(lower, "disabled since"):
-		return false, fmt.Sprintf("CUPS queue %s is disabled%s", queue, cupsReason(text))
-	case strings.Contains(lower, " is idle"),
-		strings.Contains(lower, "now printing"),
-		strings.Contains(lower, "is processing"):
-		return true, fmt.Sprintf("CUPS queue %s is ready", queue)
-	}
-	return false, fmt.Sprintf("CUPS queue %s is not accepting jobs: %s", queue, firstLine(text))
-}
-
-// cupsReason extracts the reason lpstat prints after the disabled timestamp:
-// "printer L3210 disabled since ... - Unplugged or turned off".
-func cupsReason(out string) string {
-	idx := strings.Index(out, " -")
-	if idx < 0 {
-		return ""
-	}
-	reason := strings.Join(strings.Fields(out[idx+2:]), " ")
-	if reason == "" {
-		return ""
-	}
-	return ": " + reason
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return strings.TrimSpace(s)
 }

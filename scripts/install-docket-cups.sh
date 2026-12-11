@@ -86,6 +86,10 @@ path = sys.argv[1]
 with open(path) as f:
     cfg = json.load(f)
 cfg['printer_addr'] = '127.0.0.1:9102'
+# The real driver queue, not the capture queue. Without this, printer-check
+# asks CUPS about Tabeza-Docket (which is always "ready") and reports a
+# disconnected printer as connected.
+cfg['cups_queue'] = 'Epson'
 with open(path, 'w') as f:
     json.dump(cfg, f, indent=2)
     f.write('\n')

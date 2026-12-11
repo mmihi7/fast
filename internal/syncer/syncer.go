@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tabeza/fast/internal/config"
 	"github.com/tabeza/fast/internal/format"
 	"github.com/tabeza/fast/internal/logger"
 	"github.com/tabeza/fast/internal/queue"
@@ -20,6 +21,7 @@ import (
 // Syncer pushes queued receipts to the venue's tabeza-staff instance.
 type Syncer struct {
 	queue             *queue.Queue
+	cfg               *config.Config
 	client            *http.Client
 	endpoint          string
 	heartbeatEndpoint string
@@ -37,7 +39,7 @@ type Syncer struct {
 }
 
 // New creates a Syncer.
-func New(q *queue.Queue, endpoint, apiKey, deviceID, barID, version string, log *logger.Logger) *Syncer {
+func New(q *queue.Queue, cfg *config.Config, endpoint, apiKey, deviceID, barID, version string, log *logger.Logger) *Syncer {
 	// Derive heartbeat endpoint from cloud endpoint
 	// e.g. https://tabeza.co.ke/api/printer/relay -> https://tabeza.co.ke/api/printer/heartbeat
 	heartbeatEndpoint := endpoint
@@ -57,6 +59,7 @@ func New(q *queue.Queue, endpoint, apiKey, deviceID, barID, version string, log 
 
 	return &Syncer{
 		queue:             q,
+		cfg:               cfg,
 		client:            &http.Client{Timeout: 30 * time.Second},
 		endpoint:          endpoint,
 		heartbeatEndpoint: heartbeatEndpoint,
