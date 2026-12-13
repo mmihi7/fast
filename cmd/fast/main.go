@@ -86,8 +86,16 @@ func main() {
 
 	// A fresh install has no bar_id yet: the setup page runs first and writes
 	// it. Capture still queues locally meanwhile, so receipts printed before
-	// setup are kept. Sync and heartbeat stay off until the box is connected.
-	unconfigured := !cfg.Standalone && (cfg.BarID == "" || cfg.APIKey == "")
+	// setup are kept. Sync and heartbeat stay off until the box has an identity.
+	//
+	// Note: only bar_id counts as "unconfigured". A venue that has never been
+	// issued a key must keep syncing — the relay falls back to a shared env key,
+	// and skipping the syncer here would silently stop capture for every
+	// pre-existing install.
+	unconfigured := !cfg.Standalone && cfg.BarID == ""
+	if !cfg.Standalone && cfg.BarID != "" && cfg.APIKey == "" {
+		log.Warn("no api_key configured for this venue — receipts will be rejected if the relay requires one", nil)
+	}
 	setupURL := "http://localhost:3000/setup"
 	if i := strings.LastIndex(*guiAddr, ":"); i >= 0 {
 		setupURL = "http://localhost" + (*guiAddr)[i:] + "/setup"
