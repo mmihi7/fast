@@ -43,3 +43,7 @@ if [ -f "fast.service" ]; then
 fi
 
 echo "Docket installed successfully."
+echo ""
+echo "To connect this computer to its venue, start the service and open"
+echo "  http://localhost:3000/setup"
+echo "in a browser on this computer, then enter the code from Tabeza."

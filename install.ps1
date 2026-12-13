@@ -95,6 +95,8 @@ Write-Host "  Install dir : $InstallDir" -ForegroundColor White
 Write-Host "  Config dir  : $DataDir" -ForegroundColor White
 Write-Host "  GUI         : http://localhost:3000" -ForegroundColor White
 Write-Host ""
+Write-Host "Opening the setup page..." -ForegroundColor Gray
+Start-Process "http://localhost:3000/setup"
 Write-Host "Service management:" -ForegroundColor Gray
 Write-Host "  nssm status Docket     # Check service status" -ForegroundColor White
 Write-Host "  nssm restart Docket    # Restart service" -ForegroundColor White

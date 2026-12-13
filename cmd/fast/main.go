@@ -8,7 +8,9 @@ import (
 	"math/rand"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -82,9 +84,18 @@ func main() {
 		cfg.ConfigPath = *configPath
 	}
 
-	if !cfg.Standalone && cfg.BarID == "" {
-		log.Error("bar_id is required (or enable standalone mode)")
-		os.Exit(1)
+	// A fresh install has no bar_id yet: the setup page runs first and writes
+	// it. Capture still queues locally meanwhile, so receipts printed before
+	// setup are kept. Sync and heartbeat stay off until the box is connected.
+	unconfigured := !cfg.Standalone && (cfg.BarID == "" || cfg.APIKey == "")
+	setupURL := "http://localhost:3000/setup"
+	if i := strings.LastIndex(*guiAddr, ":"); i >= 0 {
+		setupURL = "http://localhost" + (*guiAddr)[i:] + "/setup"
+	}
+	if unconfigured {
+		log.Warn("not connected to a venue yet — open the setup page to connect", map[string]interface{}{
+			"setup_url": setupURL,
+		})
 	}
 	// Generate device ID if not provided
 	devID := *deviceID
@@ -165,7 +176,7 @@ func main() {
 		"device": deviceDesc(cfg),
 	})
 
-	if !cfg.Standalone {
+	if !cfg.Standalone && !unconfigured {
 		sync := syncer.New(q, cfg, cfg.CloudEndpoint, cfg.APIKey, devID, cfg.BarID, version, log)
 		// Seed from the persisted enrolment so the first heartbeat already tells
 		// Tabeza which format this box is on; captures then keep it current.
@@ -206,6 +217,10 @@ func main() {
 	}
 	defer guiServer.Stop(context.Background())
 	log.Info("gui ready", map[string]interface{}{"addr": *guiAddr})
+
+	if unconfigured {
+		go openBrowser(setupURL)
+	}
 
 	mdnsName := "docket-standalone"
 	if !cfg.Standalone {
@@ -533,5 +548,22 @@ func deviceDesc(cfg *config.Config) string {
 		return cfg.SerialPort
 	default:
 		return "unknown"
+	}
+}
+
+// openBrowser makes the first-run setup page reachable without a terminal.
+// Failures are ignored — a headless box simply keeps the logged URL.
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	if err := cmd.Start(); err == nil {
+		_ = cmd.Process.Release()
 	}
 }

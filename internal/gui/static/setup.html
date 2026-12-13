@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect Docket</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #17171f; color: #f2f2f5; padding: 24px;
+  }
+  main { width: 100%; max-width: 420px; }
+  h1 { font-size: 1.5rem; margin: 0 0 6px; }
+  .sub { color: #a1a1b3; font-size: .9rem; line-height: 1.5; margin: 0 0 22px; }
+  input {
+    width: 100%; padding: 16px; font-size: 1.5rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .18em; text-align: center; text-transform: uppercase;
+    background: #23232e; color: #fff; border: 1px solid #3a3a4a; border-radius: 10px; outline: none;
+  }
+  input:focus { border-color: #7c6cf0; }
+  button {
+    width: 100%; margin-top: 12px; padding: 14px; font-size: 1rem; font-weight: 600;
+    background: #7c6cf0; color: #fff; border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  #msg { min-height: 1.4em; font-size: .9rem; line-height: 1.5; margin: 14px 0 0; }
+  #msg.ok { color: #4ade80; }
+  #msg.err { color: #f87171; }
+  .hint { color: #7c7c90; font-size: .78rem; line-height: 1.5; margin-top: 18px; }
+  code { background: #23232e; padding: 2px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect Docket</h1>
+  <p class="sub">Type the connection code shown in Tabeza under <strong>Settings &rarr; Docket</strong>.</p>
+
+  <form id="f" autocomplete="off">
+    <input id="code" maxlength="9" inputmode="text" autocapitalize="characters"
+           spellcheck="false" placeholder="ABCD-1234" aria-label="Connection code" autofocus>
+    <button id="btn" type="submit">Connect</button>
+  </form>
+
+  <p id="msg" role="status" aria-live="polite"></p>
+  <p class="hint">The code is single use and expires after 15 minutes. If it has expired, ask the venue for a new one.</p>
+</main>
+
+<script>
+  var form = document.getElementById('f');
+  var input = document.getElementById('code');
+  var btn = document.getElementById('btn');
+  var msg = document.getElementById('msg');
+
+  input.addEventListener('input', function () {
+    var v = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    if (v.length > 4) v = v.slice(0, 4) + '-' + v.slice(4);
+    input.value = v;
+  });
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    msg.className = '';
+    msg.textContent = '';
+
+    var value = input.value.replace(/[^A-Z0-9]/g, '');
+    if (value.length !== 8) {
+      msg.className = 'err';
+      msg.textContent = 'Enter all 8 characters.';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+
+    try {
+      var res = await fetch('/api/setup/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: value })
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok || data.status !== 'connected') {
+        throw new Error(data.message || data.error || 'Could not connect');
+      }
+      msg.className = 'ok';
+      msg.textContent = data.venue
+        ? 'Connected to ' + data.venue + '. Restarting Docket…'
+        : 'Connected. Restarting Docket…';
+      form.style.display = 'none';
+    } catch (err) {
+      msg.className = 'err';
+      msg.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+    }
+  });
+</script>
+</body>
+</html>
