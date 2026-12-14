@@ -120,7 +120,7 @@ func runReparse(ctx context.Context, log *logger.Logger, cfg *config.Config, q *
 
 		// 1. Local engine first: free, and a newer binary may parse it now. Items
 		// are required; a total alone is not a resolution.
-		if rec, _ := format.Extract(r.RawText); len(rec.Items) > 0 {
+		if rec, _ := format.Extract(r.RawText); len(rec.Items) > 0 && rec.Total > 0 {
 			body, _ := json.Marshal(rec)
 			if err := q.MarkParsed(ctx, r.ID, string(body), 1.0, "template"); err != nil {
 				log.Warn("reparse: mark parsed failed", map[string]interface{}{"id": r.ID, "error": err.Error()})

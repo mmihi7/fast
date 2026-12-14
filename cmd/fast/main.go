@@ -329,11 +329,12 @@ func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textif
 		return
 	}
 
-	// Local deterministic parse (the built-in template engine). A total with no
-	// line items is not a good parse: it must not shadow a learned template that
-	// could itemise the same receipt.
+	// Local deterministic parse (the built-in template engine). A parse needs
+	// BOTH line items and a total: a stray line matched as an "item" with no
+	// total is not a parse, and accepting it would mark the venue as enrolled
+	// and hide the receipt from the learning loop.
 	rec, _ := format.Extract(text)
-	if len(rec.Items) > 0 {
+	if len(rec.Items) > 0 && rec.Total > 0 {
 		parsedJSONb, _ := json.Marshal(rec)
 		id := enqueueReceipt(log, q, cfg.BarID, text, string(parsedJSONb), 1.0, key, "template", false)
 		attachRaw(log, cfg, q, id, data)
