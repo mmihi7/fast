@@ -117,7 +117,7 @@ func Default() *Config {
 		RetainRawMaxKB:  256,
 		// Kept at the historical path so upgrading an existing install does not
 		// orphan its queued receipts. Container deployments set DB_PATH to /data.
-		DBPath:        "/var/lib/fast/fast.db",
+		DBPath:        "/var/lib/docket/docket.db",
 		CloudEndpoint: "https://tabeza.co.ke/api/printer/relay",
 	}
 }
@@ -238,7 +238,7 @@ func normalise(c *Config) {
 		c.RetainRawMaxKB = 256
 	}
 	if c.TemplateDir == "" {
-		c.TemplateDir = "/var/lib/fast/templates"
+		c.TemplateDir = "/var/lib/docket/templates"
 	}
 }
 

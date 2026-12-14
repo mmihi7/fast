@@ -30,7 +30,7 @@ func runEnrol(args []string) int {
 	fs := flag.NewFlagSet("enrol", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 
-	configDefault := "/etc/fast/config.json"
+	configDefault := "/etc/docket/config.json"
 	if v := os.Getenv("DOCKET_CONFIG"); v != "" {
 		configDefault = v
 	}

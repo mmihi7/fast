@@ -46,7 +46,7 @@ func main() {
 		os.Exit(runEnrol(os.Args[2:]))
 	}
 
-	configDefault := "/etc/fast/config.json"
+	configDefault := "/etc/docket/config.json"
 	if v := os.Getenv("DOCKET_CONFIG"); v != "" {
 		configDefault = v
 	}

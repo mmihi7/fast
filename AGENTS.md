@@ -26,15 +26,16 @@ go test ./...                            # or: make test
 - **Go 1.24+** required (`go.mod` bumped for `github.com/ledongthuc/pdf`).
 - Binary is **static, `CGO_ENABLED=0`** — do not add cgo / native deps.
 - `make build-linux` / `build-windows` / `build-darwin` for cross builds.
-- Install locally:
+- Install locally (Docket-primary; legacy `fast` aliases kept by the installer):
   ```bash
-  sudo install -m 0755 bin/docket /usr/local/bin/fast   # unit ExecStart runs /usr/local/bin/fast
-  sudo systemctl restart docket                          # unit is fast.service, aliased docket.service
+  sudo ./install.sh ./bin/docket ./config.json          # installs /usr/local/bin/docket, /etc/docket/config.json,
+  sudo systemctl restart docket                          # /var/lib/docket, user docket, unit docket.service
   ```
 - Windows install: `install.ps1` (NSSM service `Docket`, config at
   `C:\ProgramData\Docket\config.json`). Linux .deb / `install.sh` config:
-  `/etc/fast/config.json` (symlink `/etc/docket/config.json`), service user
-  `fast`, state in `/var/lib/fast` (`/var/lib/docket`).
+  `/etc/docket/config.json`, service `docket.service`, service user `docket`,
+  state in `/var/lib/docket`. Legacy aliases: `/usr/local/bin/fast`,
+  `/etc/fast`, `/var/lib/fast`, `fast.service`.
 - **Always rebuild `bin/docket` after changes** — the repo-root `fast` binary is
   stale (Jul 2025); installs use `bin/docket`.
 
@@ -61,7 +62,7 @@ go test ./...                            # or: make test
 | `internal/printercheck` | printer/CUPS health used in heartbeat |
 | `internal/discovery` | mDNS (`_docket._tcp`) |
 | `internal/standalone`, `internal/relay`, `internal/relayserver` | standalone mode (no Tabeza) |
-| `install.sh`, `install.ps1`, `fast.service`, `Dockerfile`, `compose.yaml`, `fly.toml` | packaging/deploy |
+| `install.sh`, `install.ps1`, `docket.service`, `Dockerfile`, `compose.yaml`, `fly.toml` | packaging/deploy |
 
 Docs: `README.md`, `PARSING.md`, `QUICKSTART.md`, `DEMO.md`, `API_CONTRACT.yaml`.
 
@@ -69,7 +70,7 @@ Docs: `README.md`, `PARSING.md`, `QUICKSTART.md`, `DEMO.md`, `API_CONTRACT.yaml`
 
 ## Configuration
 
-File: `/etc/fast/config.json` (Linux) or `C:\ProgramData\Docket\config.json`
+File: `/etc/docket/config.json` (Linux, `/etc/fast` is a compatibility symlink) or `C:\ProgramData\Docket\config.json`
 (Windows); override path with `-config`, `DOCKET_CONFIG`. Env overrides use
 `DOCKET_` (or legacy `FAST_`) prefixes, e.g. `DOCKET_API_KEY`, `DOCKET_BAR_ID`,
 `DOCKET_CLOUD_ENDPOINT`, `DOCKET_CAPTURE_MODE`, `DOCKET_DB_PATH`.
@@ -240,8 +241,10 @@ HTTP 400). Env `RECEIPT_LLM_*` overrides. Do not hard-code keys in `fast/`.
   parse calls on `cfg.Get().OnlineParseEnabled` at call time, never at startup.
 - `go.mod` go directive is 1.24.1 + `golang.org/x/text` upgraded via the pdf
   dependency; keep build reproducible (`go mod tidy`).
-- The installed systemd unit is `fast.service` (symlink `docket.service`);
-  journal logs appear under `journalctl -u fast`, not `-u docket`.
+- The installed systemd unit is `docket.service` (`fast.service` is a
+  compatibility alias); journal logs appear under `journalctl -u docket`. The
+  default config path is `/etc/docket/config.json`; legacy `fast` paths are
+  symlinks. Default state/db is `/var/lib/docket/docket.db` + `templates/`.
 - `online_parse_enabled` in `/etc/fast/config.json` may still be `false` while
   `bars.online_receipt_parsing_enabled` is `true` — the heartbeat reconciles it
   within ~60 s after the next rebuild.

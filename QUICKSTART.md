@@ -12,7 +12,7 @@
 ```bash
 cd fast          # repo name stays "fast"; the product is Docket
 go mod tidy
-make all         # builds bin/fast plus the test tools
+make all         # builds bin/docket plus the test tools
 ```
 
 ## 2. Unit tests
@@ -80,7 +80,7 @@ cat > test-config.json <<'EOF'
 }
 EOF
 
-./bin/fast -config test-config.json -admin 127.0.0.1:8082 -gui 127.0.0.1:3000
+./bin/docket -config test-config.json -admin 127.0.0.1:8082 -gui 127.0.0.1:3000
 ```
 
 **Terminal 4 — send a receipt**
@@ -103,7 +103,7 @@ From a source build:
 
 ```bash
 # stop the agent first — both need the capture port
-./bin/fast enrol -config test-config.json -samples 5
+./bin/docket enrol -config test-config.json -samples 5
 ```
 
 On an installed agent:
@@ -130,7 +130,7 @@ Output tells you the format key and whether the venue is:
 ls /dev/usb/lp*          # find the printer device
 
 # config: "capture_mode": "usb", "usb_device": "/dev/usb/lp0", "printer_type": "inkjet"
-sudo ./bin/fast -config usb-config.json
+sudo ./bin/docket -config usb-config.json
 ```
 
 USB may require root or `lp` group membership. Raw USB mode is for lab work
@@ -151,7 +151,7 @@ cat > file-config.json <<'EOF'
 }
 EOF
 
-./bin/fast -config file-config.json -gui 127.0.0.1:3000
+./bin/docket -config file-config.json -gui 127.0.0.1:3000
 ```
 
 Then write a receipt to the file; the agent picks it up within two seconds.
@@ -202,14 +202,15 @@ From a source build, copy the binary and installer files to the target:
 
 ```bash
 GOOS=linux GOARCH=arm64 make build-linux
-scp bin/fast-linux-arm64 install.sh fast.service config.json pi@venue:/tmp/
-ssh pi@venue "cd /tmp && sudo ./install.sh ./fast-linux-arm64 ./config.json"
+scp bin/docket-linux-arm64 install.sh docket.service config.json pi@venue:/tmp/
+ssh pi@venue "cd /tmp && sudo ./install.sh ./docket-linux-arm64 ./config.json"
 ssh pi@venue "sudo nano /etc/docket/config.json"
 ssh pi@venue "sudo systemctl enable --now docket"
 ```
 
-The build output is still named `fast-*`; `install.sh` creates the `docket`
-command, `/etc/docket`, `/var/lib/docket` and `docket.service` aliases.
+The build output is named `docket-*`; `install.sh` installs the `docket`
+command, `/etc/docket`, `/var/lib/docket` and `docket.service`, with `fast`
+aliases for existing installs.
 
 ### Store gateway (container)
 

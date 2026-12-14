@@ -11,7 +11,7 @@ cd ~/Documents/Tabeza-Local/faster
 ./bin/mock-cloud :8081 &
 
 # Start Docket in FILE mode
-./bin/fast -config demo-file-config.json -admin 127.0.0.1:8082 -gui 0.0.0.0:3000 &
+./bin/docket -config demo-file-config.json -admin 127.0.0.1:8082 -gui 0.0.0.0:3000 &
 ```
 
 ### 2. Print the demo receipt
@@ -58,7 +58,7 @@ the existing queue and print through a real driver queue:
 
 ```bash
 cd fast
-sudo bash scripts/install-docket-cups.sh ./bin/fast
+sudo bash scripts/install-docket-cups.sh ./bin/docket
 ```
 
 The resulting path is:

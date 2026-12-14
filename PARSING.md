@@ -161,7 +161,7 @@ Rules the agent enforces:
 - Every receipt parsed this way is stamped with `template_version`, so a bad
   template can be traced to the rows it produced.
 
-Templates live in `template_dir` (default `/var/lib/fast/templates`), one file
+Templates live in `template_dir` (default `/var/lib/docket/templates`), one file
 per format key. `fast enrol` writes the file the server returns; the reparse
 worker applies it to the backlog without any further server call.
 

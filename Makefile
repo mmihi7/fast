@@ -1,6 +1,6 @@
 .PHONY: all build build-linux build-arm64 build-windows build-darwin test clean install test-tools docker docker-gateway docker-dev
 
-BINARY_NAME=fast
+BINARY_NAME=docket
 VERSION=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS=-ldflags "-X main.version=$(VERSION) -s -w"
 
@@ -33,13 +33,7 @@ clean:
 	rm -rf bin/
 
 install: build
-	cp bin/$(BINARY_NAME) /usr/local/bin/
-	cp fast.service /etc/systemd/system/
-	mkdir -p /etc/fast
-	mkdir -p /var/lib/fast
-	useradd -r -s /bin/false fast 2>/dev/null || true
-	chown -R fast:fast /var/lib/fast
-	systemctl daemon-reload
+	sudo ./install.sh bin/$(BINARY_NAME)
 
 # Containers. The venue path stays the native binary; these are the gateway and
 # relay shapes (see README "Deployment shapes").

@@ -59,7 +59,7 @@ services:
       DOCKET_LISTEN_ADDR: ":9100"
       DOCKET_PRINTER_ADDR: mock-printer:9100
       DOCKET_ONLINE_PARSE_ENABLED: "false"
-      DOCKET_DB_PATH: /data/fast.db
+      DOCKET_DB_PATH: /data/docket.db
     volumes:
       - docket-data:/data
     ports:
@@ -101,7 +101,7 @@ services:
       DOCKET_LISTEN_ADDR: ":9100"
       DOCKET_PRINTER_ADDR: ""          # capture-only: do not forward
       DOCKET_ONLINE_PARSE_ENABLED: ${DOCKET_ONLINE_PARSE_ENABLED:-true}
-      DOCKET_DB_PATH: /data/fast.db
+      DOCKET_DB_PATH: /data/docket.db
     command: ["-config", "/data/config.json", "-admin", "0.0.0.0:8080", "-gui", "0.0.0.0:3000", "-device-id", "${DOCKET_DEVICE_ID:-store-01}"]
     volumes:
       - gateway-data:/data
@@ -147,7 +147,7 @@ services:
       DOCKET_CAPTURE_MODE: tcp
       DOCKET_LISTEN_ADDR: ":9100"
       DOCKET_PRINTER_ADDR: standalone-printer:9100
-      DOCKET_DB_PATH: /data/fast.db
+      DOCKET_DB_PATH: /data/docket.db
     volumes:
       - standalone-data:/data
     ports:

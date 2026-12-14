@@ -104,10 +104,11 @@ sudo dpkg -i docket-linux-amd64.deb   # or docket-linux-arm64.deb
 sudo systemctl enable --now docket
 ```
 
-The package installs the agent as `/usr/local/bin/docket` (a compatibility
-alias of `fast`), the config at `/etc/docket/config.json`, and the
-`docket.service` unit (an alias of the compatibility `fast.service`). The
-offline queue and learned templates live under `/var/lib/docket`.
+The package installs the agent as `/usr/local/bin/docket`, the config at
+`/etc/docket/config.json`, and the `docket.service` unit. The offline queue and
+learned templates live under `/var/lib/docket`. Legacy `fast` paths
+(`/usr/local/bin/fast`, `/etc/fast`, `/var/lib/fast`, `fast.service`) are kept
+as compatibility aliases so existing installs keep working.
 
 ### From source
 
@@ -116,7 +117,7 @@ offline queue and learned templates live under `/var/lib/docket`.
 make build
 
 # Install binary, service, aliases and directories
-sudo ./install.sh ./bin/fast ./config.json
+sudo ./install.sh ./bin/docket ./config.json
 
 # Start
 sudo systemctl enable --now docket
@@ -196,7 +197,7 @@ rmdir /s C:\ProgramData\Docket
 
 ### Linux
 
-Edit `/etc/docket/config.json` (a symlink to `/etc/fast/config.json`):
+Edit `/etc/docket/config.json` (`/etc/fast` is a compatibility symlink to it):
 
 ```json
 {
@@ -462,7 +463,7 @@ Containers are configured with `DOCKET_*` variables; a config file is optional.
 | `DOCKET_DB_PATH` | SQLite path, default `/data/fast.db` in the image |
 | `DOCKET_ONLINE_PARSE_ENABLED` | `true`/\`false\` |
 | `DOCKET_STANDALONE` / `DOCKET_RELAY_ENDPOINT` | standalone mode |
-| `DOCKET_CONFIG` | config file path, default `/etc/fast/config.json` (the Docket package exposes it at `/etc/docket/config.json`) |
+| `DOCKET_CONFIG` | config file path, default `/etc/docket/config.json` (the Docket package exposes it at `/etc/docket/config.json`) |
 
 ## Web GUI
 
@@ -481,7 +482,7 @@ Features:
 - GUI binds to `0.0.0.0:3000` for LAN access
 - LAN admin access requires a 6-digit pairing code shown on first boot
 - Cloud sync uses TLS + venue-scoped API key
-- Runs as unprivileged `fast` user under systemd, or `nonroot` in the container
+- Runs as unprivileged `docket` user under systemd, or `nonroot` in the container
 
 ## API Endpoints
 

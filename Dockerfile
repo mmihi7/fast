@@ -38,7 +38,7 @@ USER nonroot:nonroot
 # Config comes from the environment (DOCKET_*). A config file is optional and is
 # only used when one is mounted at /data/config.json.
 ENV DOCKET_CONFIG=/data/config.json \
-    DOCKET_DB_PATH=/data/fast.db
+    DOCKET_DB_PATH=/data/docket.db
 
 EXPOSE 9100 8080 3000
 VOLUME ["/data"]
