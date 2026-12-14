@@ -15,12 +15,12 @@ import (
 // Client talks to the venue's tabeza-staff instance over HTTPS with a
 // venue-scoped bearer key.
 type Client struct {
-	parseEndpoint   string
-	lookupEndpoint  string
-	submitEndpoint  string
-	apiKey          string
-	barID           string
-	http            *http.Client
+	parseEndpoint  string
+	lookupEndpoint string
+	submitEndpoint string
+	apiKey         string
+	barID          string
+	http           *http.Client
 }
 
 // New builds a client, deriving the parse/lookup/submit endpoints from the
@@ -33,7 +33,7 @@ func New(relayEndpoint, apiKey, barID string) *Client {
 		submitEndpoint: base + "/templates/submit",
 		apiKey:         apiKey,
 		barID:          barID,
-		http:           &http.Client{Timeout: 30 * time.Second},
+		http:           &http.Client{Timeout: 50 * time.Second},
 	}
 }
 
@@ -84,8 +84,8 @@ type parseResponse struct {
 }
 
 type submitResponse struct {
-	Success  bool   `json:"success"`
-	Error    string `json:"error"`
+	Success bool   `json:"success"`
+	Error   string `json:"error"`
 }
 
 // LookupTemplate asks Tabeza for a promoted template for a format key.

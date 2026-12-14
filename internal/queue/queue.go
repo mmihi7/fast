@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -224,6 +225,31 @@ func (q *Queue) PendingReparseFormats(ctx context.Context) ([]string, error) {
 		out = append(out, k)
 	}
 	return out, rows.Err()
+}
+
+// PendingReparseForFormats returns pending receipts whose format has a local
+// template. They must be processed even when the general reparse batch is full
+// of receipts that can never be parsed (e.g. PDF captures that went to learning).
+func (q *Queue) PendingReparseForFormats(ctx context.Context, formats []string, limit int) ([]Receipt, error) {
+	if len(formats) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	ph := strings.TrimSuffix(strings.Repeat("?,", len(formats)), ",")
+	args := make([]interface{}, 0, len(formats)+2)
+	args = append(args, maxReparseAttempts)
+	for _, f := range formats {
+		args = append(args, f)
+	}
+	args = append(args, limit)
+	query := fmt.Sprintf(`SELECT id, venue_id, captured_at, raw_text, parsed_json, confidence, format_key, parser_source, reparse_attempts, template_version, reparse_pending, sync_status, synced_at, retry_count, last_error
+		 FROM receipts WHERE reparse_pending = 1 AND reparse_attempts < ? AND format_key IN (%s)
+		 ORDER BY captured_at ASC LIMIT ?`, ph)
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanReceipts(rows)
 }
 
 // MarkParsed records a successful (re)parse of a previously unparsed receipt and

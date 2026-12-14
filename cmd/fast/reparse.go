@@ -73,7 +73,7 @@ func fetchMissingTemplates(ctx context.Context, log *logger.Logger, q *queue.Que
 		if _, ok := tplStore.Load(key); ok {
 			continue
 		}
-		lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		lctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 		tmpl, lerr := lookupClient.LookupTemplate(lctx, key)
 		cancel()
 		if lerr != nil {
@@ -95,10 +95,30 @@ func runReparse(ctx context.Context, log *logger.Logger, cfg *config.Config, q *
 	if q == nil {
 		return
 	}
-	pending, err := q.PendingReparse(ctx, reparseBatch)
+	// Receipts whose format now has a local template come first. Otherwise a
+	// full batch of receipts that cannot be parsed (PDF captures, etc.) sits at
+	// the front of the queue forever and starves the ones a template can parse.
+	var pending []queue.Receipt
+	seen := map[int64]bool{}
+	if tplStore != nil {
+		if keys, kerr := tplStore.Keys(); kerr == nil && len(keys) > 0 {
+			if tplPending, terr := q.PendingReparseForFormats(ctx, keys, reparseBatch); terr == nil {
+				for _, r := range tplPending {
+					pending = append(pending, r)
+					seen[r.ID] = true
+				}
+			}
+		}
+	}
+	rest, err := q.PendingReparse(ctx, reparseBatch)
 	if err != nil {
 		log.Warn("reparse: cannot read backlog", map[string]interface{}{"error": err.Error()})
 		return
+	}
+	for _, r := range rest {
+		if !seen[r.ID] {
+			pending = append(pending, r)
+		}
 	}
 	if len(pending) == 0 {
 		return
