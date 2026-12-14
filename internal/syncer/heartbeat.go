@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
+	"github.com/tabeza/fast/internal/config"
 	"github.com/tabeza/fast/internal/printercheck"
 )
 
@@ -75,6 +77,24 @@ func (s *Syncer) sendHeartbeat(ctx context.Context) error {
 
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("heartbeat returned %d", resp.StatusCode)
+	}
+
+	// Reconcile the venue's online-parsing flag from the heartbeat response so
+	// an existing install picks up a change without re-claiming.
+	if s.cfg != nil {
+		var hb struct {
+			OnlineParsingEnabled *bool `json:"online_parsing_enabled"`
+		}
+		if derr := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&hb); derr == nil && hb.OnlineParsingEnabled != nil {
+			if s.cfg.Get().OnlineParseEnabled != *hb.OnlineParsingEnabled {
+				_ = s.cfg.Update(func(c *config.Config) {
+					c.OnlineParseEnabled = *hb.OnlineParsingEnabled
+				})
+				s.log.Info("syncer: online_parse_enabled reconciled", map[string]interface{}{
+					"online_parse_enabled": *hb.OnlineParsingEnabled,
+				})
+			}
+		}
 	}
 
 	return nil

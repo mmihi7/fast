@@ -123,19 +123,15 @@ func main() {
 	txt := textifier.New(cfg.PrinterCodePage, cfg.PrinterType)
 	tplStore := template.NewStore(cfg.TemplateDir)
 
-	// Online-parsing client (subscription-gated). Only constructed when enabled;
-	// used to parse unknown formats and submit format samples to the library.
+	// Cloud client, built whenever the venue has an API key. Whether online
+	// parsing is actually used is read live from cfg: the heartbeat reconciles
+	// `online_parse_enabled` from the venue flag so an existing install picks
+	// up a change without re-claiming. Template lookup always works.
 	var cloudClient *cloud.Client
-	if !cfg.Standalone && cfg.OnlineParseEnabled {
-		cloudClient = cloud.New(cfg.CloudEndpoint, cfg.APIKey, cfg.BarID)
-	}
-
-	// Template lookup is a cheap key-authenticated GET and must work even when
-	// online parsing is off — it is how a learning box receives a template that
-	// was promoted from its samples.
 	var lookupClient *cloud.Client
 	if !cfg.Standalone && cfg.APIKey != "" {
-		lookupClient = cloud.New(cfg.CloudEndpoint, cfg.APIKey, cfg.BarID)
+		cloudClient = cloud.New(cfg.CloudEndpoint, cfg.APIKey, cfg.BarID)
+		lookupClient = cloudClient
 	}
 
 	// Standalone mode: register with the relay so customers can connect and
@@ -381,7 +377,7 @@ func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textif
 	}
 
 	// Unknown format: fall back to online parsing when enabled.
-	if cloudClient != nil {
+	if cloudClient != nil && cfg.Get().OnlineParseEnabled {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		res, perr := cloudClient.Parse(ctx, text, key)
 		cancel()

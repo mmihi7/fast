@@ -178,7 +178,7 @@ func runReparse(ctx context.Context, log *logger.Logger, cfg *config.Config, q *
 		}
 
 		// 3. Server-side parse. Skipped when writing offline or standalone.
-		if cloudClient == nil {
+		if cloudClient == nil || !cfg.Get().OnlineParseEnabled {
 			continue
 		}
 		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
