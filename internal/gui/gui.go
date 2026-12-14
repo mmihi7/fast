@@ -319,11 +319,12 @@ func (s *Server) handleSetupClaim(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 
 	var out struct {
-		BarID     string `json:"bar_id"`
-		APIKey    string `json:"api_key"`
-		VenueName string `json:"venue_name"`
-		Error     string `json:"error"`
-		Message   string `json:"message"`
+		BarID         string `json:"bar_id"`
+		APIKey        string `json:"api_key"`
+		VenueName     string `json:"venue_name"`
+		OnlineParsing bool   `json:"online_parsing"`
+		Error         string `json:"error"`
+		Message       string `json:"message"`
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&out)
 
@@ -346,6 +347,9 @@ func (s *Server) handleSetupClaim(w http.ResponseWriter, r *http.Request) {
 	if err := s.cfg.Update(func(c *config.Config) {
 		c.BarID = out.BarID
 		c.APIKey = out.APIKey
+		// The venue's online-parsing entitlement travels with the claim so a
+		// fresh install never starts with the flag silently off.
+		c.OnlineParseEnabled = out.OnlineParsing
 	}); err != nil {
 		s.log.Error("setup: failed to save config", map[string]interface{}{"error": err.Error()})
 		writeSetupError(w, http.StatusInternalServerError, "save_failed",

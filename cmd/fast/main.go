@@ -128,6 +128,14 @@ func main() {
 		cloudClient = cloud.New(cfg.CloudEndpoint, cfg.APIKey, cfg.BarID)
 	}
 
+	// Template lookup is a cheap key-authenticated GET and must work even when
+	// online parsing is off — it is how a learning box receives a template that
+	// was promoted from its samples.
+	var lookupClient *cloud.Client
+	if !cfg.Standalone && cfg.APIKey != "" {
+		lookupClient = cloud.New(cfg.CloudEndpoint, cfg.APIKey, cfg.BarID)
+	}
+
 	// Standalone mode: register with the relay so customers can connect and
 	// receive generic receipts. No Tabeza involved.
 	var standaloneMgr *standalone.Manager
@@ -201,7 +209,7 @@ func main() {
 	// what drains the visible "learning" backlog once a template exists.
 	appCtx, stopReparse := context.WithCancel(context.Background())
 	defer stopReparse()
-	go reparseLoop(appCtx, log, cfg, q, cloudClient, tplStore)
+	go reparseLoop(appCtx, log, cfg, q, cloudClient, lookupClient, tplStore)
 
 	// Retained print jobs expire: they contain customer data. The textified
 	// receipt stays; only the original bytes go.

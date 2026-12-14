@@ -39,6 +39,18 @@ func (s *Syncer) sendHeartbeat(ctx context.Context) error {
 		payload["printerCheck"] = health.Check
 		payload["printerQueue"] = health.Queue
 		payload["captureMode"] = health.CaptureMode
+		payload["enrolment"] = string(s.cfg.Get().Enrolment.State)
+	}
+	// Learning progress for the venue dashboard. `samples` counts receipts of
+	// the current format toward the 5 needed to learn a layout; `learningCount`
+	// is the unparsed backlog.
+	if s.queue != nil {
+		if n, lerr := s.queue.LearningCount(ctx); lerr == nil {
+			payload["learningCount"] = n
+		}
+		if n, lerr := s.queue.SampleCount(ctx, s.currentFormatKey()); lerr == nil {
+			payload["samples"] = n
+		}
 	}
 
 	body, err := json.Marshal(payload)

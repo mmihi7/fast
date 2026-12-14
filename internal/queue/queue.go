@@ -205,6 +205,27 @@ func (q *Queue) PendingReparse(ctx context.Context, limit int) ([]Receipt, error
 	return scanReceipts(rows)
 }
 
+// PendingReparseFormats lists the distinct format keys that still have
+// receipts waiting for a template. Used to poll the shared library.
+func (q *Queue) PendingReparseFormats(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT DISTINCT format_key FROM receipts
+		  WHERE reparse_pending = 1 AND format_key <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
 // MarkParsed records a successful (re)parse of a previously unparsed receipt and
 // clears the reparse flag. sync_status goes back to pending so the richer payload
 // is delivered; the sync idempotency key is unchanged, so the venue dedupes it
@@ -314,6 +335,18 @@ type FormatCount struct {
 	FormatKey string `json:"format_key"`
 	Total     int64  `json:"total"`
 	Parsed    int64  `json:"parsed"`
+}
+
+// SampleCount returns how many receipts of one format this box has captured.
+// It drives the venue dashboard's learning progress (target: 5 samples).
+func (q *Queue) SampleCount(ctx context.Context, formatKey string) (int64, error) {
+	if formatKey == "" {
+		return 0, nil
+	}
+	var n int64
+	err := q.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM receipts WHERE format_key = ?`, formatKey).Scan(&n)
+	return n, err
 }
 
 // FormatKeys returns the formats seen locally, most frequent first. Used by the

@@ -32,8 +32,9 @@ const (
 // exists. This loop is what turns a later template (added by staff, promoted by
 // the shared library, or paid for with credits) into parsed receipts — without
 // the venue having to touch the agent.
-func reparseLoop(ctx context.Context, log *logger.Logger, cfg *config.Config, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store) {
+func reparseLoop(ctx context.Context, log *logger.Logger, cfg *config.Config, q *queue.Queue, cloudClient *cloud.Client, lookupClient *cloud.Client, tplStore *template.Store) {
 	// One pass at startup: a template may already exist for the backlog.
+	fetchMissingTemplates(ctx, log, q, lookupClient, tplStore)
 	runReparse(ctx, log, cfg, q, cloudClient, tplStore)
 
 	ticker := time.NewTicker(reparseInterval)
@@ -44,8 +45,49 @@ func reparseLoop(ctx context.Context, log *logger.Logger, cfg *config.Config, q 
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// Pick up a template promoted since the last pass before trying to
+			// reparse — this is what closes the learning loop without anyone
+			// touching the box.
+			fetchMissingTemplates(ctx, log, q, lookupClient, tplStore)
 			runReparse(ctx, log, cfg, q, cloudClient, tplStore)
 		}
+	}
+}
+
+// fetchMissingTemplates asks the shared library for a promoted template for
+// each format still in the learning backlog. A hit is saved to template_dir and
+// the next runReparse pass parses the backlog offline with it.
+func fetchMissingTemplates(ctx context.Context, log *logger.Logger, q *queue.Queue, lookupClient *cloud.Client, tplStore *template.Store) {
+	if lookupClient == nil || tplStore == nil || !tplStore.Enabled() || q == nil {
+		return
+	}
+	keys, err := q.PendingReparseFormats(ctx)
+	if err != nil {
+		log.Warn("reparse: cannot list pending formats", map[string]interface{}{"error": err.Error()})
+		return
+	}
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, ok := tplStore.Load(key); ok {
+			continue
+		}
+		lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		tmpl, lerr := lookupClient.LookupTemplate(lctx, key)
+		cancel()
+		if lerr != nil {
+			log.Warn("reparse: template lookup failed", map[string]interface{}{"format_key": key, "error": lerr.Error()})
+			continue
+		}
+		if tmpl == nil || tmpl.Descriptor == nil {
+			continue
+		}
+		if _, serr := tplStore.SaveDescriptor(key, tmpl.Descriptor); serr != nil {
+			log.Warn("reparse: template save failed", map[string]interface{}{"format_key": key, "error": serr.Error()})
+			continue
+		}
+		log.Info("reparse: template downloaded", map[string]interface{}{"format_key": key, "version": tmpl.Version})
 	}
 }
 
