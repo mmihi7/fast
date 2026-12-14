@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -23,6 +24,7 @@ import (
 	"github.com/tabeza/fast/internal/gui"
 	"github.com/tabeza/fast/internal/interceptor"
 	"github.com/tabeza/fast/internal/logger"
+	"github.com/tabeza/fast/internal/pdftext"
 	"github.com/tabeza/fast/internal/queue"
 	"github.com/tabeza/fast/internal/relay"
 	"github.com/tabeza/fast/internal/standalone"
@@ -303,10 +305,25 @@ func probeHealth(addr string) int {
 func handleCapture(log *logger.Logger, cfg *config.Config, txt *textifier.Textifier, q *queue.Queue, cloudClient *cloud.Client, tplStore *template.Store, data []byte, reportFormat func(string)) {
 	log.Debug("interceptor: job captured", map[string]interface{}{"bytes": len(data)})
 
-	text, err := txt.Convert(data)
-	if err != nil {
-		log.Warn("textifier failed", map[string]interface{}{"error": err.Error()})
-		text = fmt.Sprintf("[RAW:%x]", data)
+	var text string
+	var err error
+	// A PDF print job (browser print, print-to-PDF POS) arrives as compressed
+	// PDF bytes. Extract its text so it goes through the same receipt pipeline
+	// as a plain-text job instead of becoming unparseable latin1 noise.
+	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		if extracted, perr := pdftext.Extract(data); perr == nil && strings.TrimSpace(extracted) != "" {
+			text = extracted
+			log.Info("capture: pdf text extracted", map[string]interface{}{"bytes": len(data), "chars": len(text)})
+		} else if perr != nil {
+			log.Warn("capture: pdf text extraction failed", map[string]interface{}{"error": perr.Error()})
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		text, err = txt.Convert(data)
+		if err != nil {
+			log.Warn("textifier failed", map[string]interface{}{"error": err.Error()})
+			text = fmt.Sprintf("[RAW:%x]", data)
+		}
 	}
 
 	shape := format.Detect(text)
