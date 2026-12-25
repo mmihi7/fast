@@ -14,7 +14,7 @@ info:
     name: Tabeza Engineering
 
 servers:
-  - url: https://tabeza.co.ke/api/printer/relay
+  - url: https://tabeza.co.ke/api
     description: Production
 
 paths:
@@ -216,12 +216,20 @@ paths:
               type: object
               required: [barId, formatKey, rawText]
               properties:
-                barId: { type: string, format: uuid }
-                formatKey: { type: string }
-                descriptor: { type: object }
-                extracted: { type: object }
-                rawText: { type: string }
-                source: { type: string, enum: [online, enrol, manual] }
+                barId:
+                  type: string
+                  format: uuid
+                formatKey:
+                  type: string
+                descriptor:
+                  type: object
+                extracted:
+                  type: object
+                rawText:
+                  type: string
+                source:
+                  type: string
+                  enum: [online, enrol, manual]
       responses:
         '200':
           description: Sample stored and promotion state returned
